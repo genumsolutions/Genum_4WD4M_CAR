@@ -11,6 +11,149 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. See `TRACKS/SESSION-2026-10-22-U120.md` for
 > the current resume point.
 
+## 1.3.24 (2026-11-27) — U-144: residue cleanup, no behaviour change
+
+- Removed the stale `BT ↔ SERVER` line from the sketch header, the retired
+  `ESP_CLI` note from the page header, the auto-join-OFF claim in the first-boot
+  wipe comment (the default has been ON since T4; a re-flash still starts AP-only
+  because the router credentials are wiped too), and a duplicate `<pgmspace.h>`
+  include that `WebPage.h` already provides.
+- The boot log's "keeping defaults" line named `BT`; this car's default mode is
+  `4WD4M`, and the line now says so.
+- Verified build (core 4.0.0, `esp32:esp32:esp32:PartitionScheme=huge_app`):
+  **1,899,054 B (60%) flash / 81,416 B (24%) RAM**, zero warnings with
+  `--warnings all`.
+
+## 1.3.23 (2026-11-27) — U-143: reset restores the webpage setting; boot row respects AUTOJOIN
+
+- **`FACTORY;RESET` left the live webpage setting where it was.** The wipe removed
+  the NVS key, but the RAM copy (`pageOff_`) kept a pre-reset OFF, so a car whose
+  page had been muted stayed muted until the next power cycle — while the reset's
+  promise is "every setting back to its default" (the page default is ON). The RAM
+  restore now sets `pageOff_ = false` with the other settings, in the same tick.
+- **The boot OLED named a saved router even with "remember last router" OFF.**
+  `updateExtraInfo()` showed `AP:<saved ssid>,joining <n>s` for the 15 s quiet
+  window whenever a router was stored, without consulting `bootAutojoin_` — a join
+  the car was deliberately not attempting. The window now closes immediately when
+  auto-join is OFF, and the placeholder branch requires it, so the panel shows the
+  own hotspot (the truth) and only names the last router when it is really joining.
+
+## 1.3.22 (2026-11-27) — U-142: a stalled SPP socket is noticed and recovered
+
+- **"It connects the first cycle, or once, and then doesn't respond."** A wedged
+  SPP socket leaves `SerialBT.hasClient()` reporting *attached* after the phone is
+  gone. Every consumer reads `connected()` as live liveness, so the own hotspot
+  stayed parked, `LINKCAP` stayed 0 (the app then refused the other link) and the
+  `BT_HARD_RESTART_MS` watchdog could never fire — it needs the false edge that the
+  latch never gives. The only way out was a power cycle.
+- **The liveness proof is TX progress, not `hasClient()`.** `ModeManager` broadcasts
+  `STATE` every `STATE_INTERVAL_MS` (1.5 s), and `BluetoothSerial::write()` returns
+  0 when the SPP channel is really closed even though `hasClient()` still says
+  attached. So `connected()` now reports down when the socket has accepted **zero
+  bytes for `BT_SPP_TX_STALL_MS` (30 s)** — 20 consecutive missed STATE frames. A
+  healthy idle car keeps writing on that tick, so this cannot fire on an
+  idle-but-live link.
+- **Recovery is automatic.** Reporting down releases the AP park after
+  `LINK_OWNER_HOLD_MS` (the own hotspot comes back in roughly half a minute), and
+  the existing watchdog then re-inits BT. `restart()` and `begin()` clear the
+  verdict, so the next client is measured from scratch.
+- **Version 1.3.22.** Per the U-133 ruling the flash is identifiable from the app
+  and `/status`.
+
+## 1.3.20 (2026-11-24) — U-133: the motors reach their demand, and a switch shows its clock
+
+- **The SPD floor was a stop, and the ramp ate the rest of the demand.** Two
+  separate cuts in `L298NControl`, both of which read to the owner as "the motors
+  are too slow":
+  - `mapSpeedToDuty()` subtracted `MIN_SPEED` from both ends, so `SPD 100` — the
+    app's slowest selectable speed — mapped to duty **0** (a stop), and the app's
+    default `SPD 170` landed at only ~45% of the rail. The floor now delivers
+    `MOTOR_MIN_DUTY_PERCENT` (25%) and the range climbs linearly to 255 = 100%,
+    so 170 lands near 60%.
+  - Every hold-resend of the SAME drive line restarted the 250 ms soft-start
+    window. At the 30 ms resend cadence that is an exponential approach: each
+    resend closed ~12% of the remaining gap, so a held stick never arrived.
+    `drive()` and `setSpeed()` now leave an in-flight ramp alone when the demand
+    has not changed; retargeting still happens on a CHANGED demand.
+- **A router switch now shows its timing on the OLED.** `rejoinNetwork()` stamps
+  `switchStartMs_`; while that 20 s window is open and the car is not yet on the
+  router it was told to use, `updateExtraInfo()` paints the existing
+  `AP:<target>,switching <n>s` row. Before this the panel kept showing the OLD
+  network for the whole switch, so a slow switch and one that never happened
+  looked identical. The row shape is the one the S-02 boot window already uses —
+  no storyboard, page or app format changed.
+- **Version bump 1.3.19 -> 1.3.20.** U-98 ruling applies: the first boot after
+  this flash is a version change, so `wipeRoutersOnFreshFirmware()` clears the
+  saved routers and transport toggles by design — re-add the router on the bench.
+- **Verification:** `xtensa-esp32-elf-g++ -fsyntax-only` clean on
+  `L298NControl.cpp` and `WebServerComm.cpp`; `check-firmware-contract.mjs`
+  0 failures. Nothing was flashed, so none of this is device-verified yet (F-61).
+
+## UNRELEASED (2026-11-23) — U-132: the motors ramp, and the car says which project it is
+
+- **Soft-start and reversal dead-time.** `L298NControl::drive()` used to write the
+  direction pins and the full duty in the same instruction. An L298N across a
+  stalled motor takes the whole rail at that instant, which is the current step
+  the brownout reports came from. `drive()` now only registers the target and
+  `update()` — ticked from `ModeManager::run()`, never `delay()` — climbs to it
+  over `MOTOR_SOFTSTART_MS` (250 ms). A direction change drops to zero duty and
+  waits `MOTOR_REVERSAL_DEADTIME_MS` (60 ms) before the opposite pair is
+  energised. A stop is untouched: `STOP` still de-energises in the same pass,
+  because a stop that eases off is a runaway.
+- **Project identity on the wire.** `FW_PROJECT` joins `FW_NAME`/`FW_VERSION` in
+  `Config.h` and is emitted as `"project"` on `/status` and `;PROJ=` on every
+  STATE line. The app already parsed both (`carProtocol.ts`, `useControlHub.ts`);
+  until now the car never sent them, so every device fell back to name grouping.
+- **Version stays at 1.3.19** — same reason as the 2026-11-20 entry: changing the
+  value is what triggers the boot-time NVS reset path, and neither change needs
+  it. The bench rows are U-131-6/U-131-7 in `TRACKS/DEVICE-TESTS.md`.
+
+## UNRELEASED (2026-11-20) — ESP32 core 4.0.0: the radio diet, and the guards that froze the car
+
+- **Why behaviour changed after an Arduino IDE update.** The bench machine now has
+  **esp32:esp32 4.0.0** installed; this sketch was CI-pinned and documented against
+  **3.3.12**. 4.0.0 rewrote `BluetoothSerial`: `begin()` no longer takes
+  `disableBLE`, and the controller always comes up in the core's BUILD-TIME mode,
+  which for the prebuilt ESP32 package is `CONFIG_BTDM_CONTROLLER_MODE_BTDM`
+  (verified in `packages/esp32/tools/esp32-libs/4.0.0/sdkconfig`). The
+  classic-BT-only bring-up that reclaimed the unused BLE half (~36 kB) was
+  therefore lost silently, and free heap fell into the 13-18 kB zone this
+  firmware already treats as critical.
+- **The freeze was our own guard.** Two working-tree guards bailed out of the hot
+  paths on low heap: `loop()` returned before `ModeManager::run()` below 16 kB,
+  and `WebServerComm::handle()` returned before `server.handleClient()` /
+  `ws.loop()` below 20 kB. With the 4.0.0 heap both were permanently true - the
+  beacons stayed up while no command was read, no STATE was sent and no WebSocket
+  handshake completed. That is the reported "connects, then freezes, then
+  resets". Both guards are removed: driving and the command path always run, and
+  the heap floors stay inside the operations that allocate
+  (`broadcastStatus()`'s time-boxed defer, `startScan()`, the STA/switch retries).
+- **The diet, restored on both cores.** 3.x keeps `begin(name, false, true)`.
+  4.x starts the controller classic-only first -
+  `btStartMode(BT_MODE_CLASSIC_BT)` before `SerialBT.begin()` - which reaches the
+  same `ESP_BT_MODE_CLASSIC_BT` state and performs the same
+  `btMemRelease(BT_MODE_BLE)` the 3.x argument did; the 4.x host then adopts the
+  already-running controller. `setPin()` is version-guarded too (4.x dropped its
+  length argument). The `bt-heap` gate now pins BOTH forms and the
+  `ESP_ARDUINO_VERSION_MAJOR >= 4` guard that selects between them.
+- **Compatibility:** protocol, fail-safe behaviour and `FW_VERSION` are unchanged
+  (bumping the version would trigger the fresh-firmware NVS wipe).
+- **Verification:** compiles on **core 4.0.0** (`arduino-cli 1.6.0`,
+  `esp32:esp32:esp32:PartitionScheme=huge_app`) - 1,891,342 B (60%), and
+  `check-firmware-contract.mjs` reports 0 failures. `mutate-gates.mjs` was deferred
+  at commit time (it refuses a dirty tree) and run afterwards on the clean tree:
+  PASS, all 138 selected mutants caught by their intended rule. **Nothing was
+  flashed**, so the heap claims above are the core's own accounting, not a bench
+  measurement.
+- **CI now pins the core the car runs (2026-11-20).** `arduino-ci.yml` and the syntax
+  gate's `$coreV` both moved to **4.0.0**, so CI stops building a core this firmware
+  never runs. The gate had also rotted on the bench machine: it pinned toolchain
+  `esp-x32\2601` (3.3.12's directory; 4.0.0 ships `2512`) and assumed a non-redirected
+  sketchbook at `%USERPROFILE%\Documents\Arduino\libraries`, so it failed with "xtensa
+  gcc not found" and then "U8g2lib.h not found" before compiling anything. Both are
+  resolved by lookup now. Verified: syntax 9/9, contract 0 failures, real 4.0.0 build
+  1,891,342 B (60%) / 81,344 B (24%).
+
 ## UNRELEASED — Bluetooth-only boot follows persisted transport state
 
 - **Root cause (source-traced):** `setup()` unconditionally started the

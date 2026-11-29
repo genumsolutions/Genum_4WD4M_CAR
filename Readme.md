@@ -1,4 +1,4 @@
-Version 1.3.19
+Version 1.3.20
 
 # 4WD4M Car — Genum_4WD4M_CAR (v2 fleet reference design)
 
@@ -20,7 +20,7 @@ no donor tags** (fresh git history, owner ruling R-2). The donor repo remains un
 | Bluetooth SPP name | **`4WD4M Car`** (PIN 1234) — `Config.h` `BT_SPP_NAME` (U-110: renamed from `4WD CAR` so the phone list, the OLED and the app match; re-pair once after the change) |
 | Wi-Fi AP SSID | **`4WD4MCar_WiFi`** (open) — `Config.h` `WIFI_AP_NAME` (1.3.5: the ONE own-hotspot name fleet-wide; the donor `WirelessCar_Wifi` and the older `4WDCar_Wifi` are fully removed) |
 | AP subnet | **192.168.245.1/24** (NOT 192.168.4.x — phone-side subnet collision is a proven past bug; the .244 subnet belongs to the WIRELESS car so two cars can coexist) |
-| FW_NAME / FW_VERSION | `4WD4M Car` / `1.3.18` — `Config.h` |
+| FW_NAME / FW_VERSION | `4WD4M Car` / `1.3.20` — `Config.h` |
 
 ## 3. Modes (fleet 9-token registry + CAPS)
 
@@ -56,13 +56,15 @@ Legacy alias `BT`/`BLUETOOTH` → 4WD4M still accepted (fleet convention).
 Same bill of materials and wiring as the donor hardware (the 4WD4M testbed IS the former
 WIRELESS-car hardware refit): ESP32 DevKit, L298N (4 × brushed motors, skid-steer), 1.3" SH1106
 OLED (I2C), Li-ion pack. Pins in `Config.h`. Libraries: WebSockets 2.7.2, U8g2, ESP32 core
-3.3.11 (WebServer/BluetoothSerial/Preferences ship with the core).
+4.0.0 (the CI pin; WebServer/BluetoothSerial/Preferences ship with the core, and
+`BluetoothComm::begin()` version-guards the SPP bring-up so the sketch still
+builds on 3.3.x).
 
 ## 6. Build Metadata
 
 | Item | Value |
 |---|---|
-| Board | ESP32 Dev Module (`esp32:esp32:esp32`, core 3.3.11) |
+| Board | ESP32 Dev Module (`esp32:esp32:esp32`, core 4.0.0 — CI pin) |
 | Partition | **`huge_app` REQUIRED** (same as donor) |
 | Flash baud | 115200 |
 | Baseline build | donor 1.8.4 measured 1,740,754 B (55%) / RAM 69,492 B (21%) — current figures reported by the CI compile gate |

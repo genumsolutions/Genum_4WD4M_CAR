@@ -337,10 +337,29 @@ if (!hwFmt) {
 // for us (esp32-hal-bt.c btMemRelease(BT_MODE_BLE)). Drop the third argument —
 // or flip it to false — and the ~100 KB collapse comes back with every gate
 // still green, which is why the THIRD argument is the contract here.
-if (!/SerialBT\.begin\(\s*[^,)]+\s*,\s*[^,)]+\s*,\s*true\s*\)/.test(code(raw("BluetoothComm.cpp")))) {
-  fail("bt-heap", "BluetoothComm::begin() does not ask for classic-BT-only (SerialBT.begin(name, false, true)) - the default is BTDM, which allocates the BLE controller+host memory this SPP-only car never uses (issue 6)");
+//
+// REVISION (core 4.0.0, 2026-11-20): the third argument is the 3.x form ONLY.
+// 4.x rewrote BluetoothSerial - begin() has no `disableBLE` argument and always
+// starts the controller in the BUILD-TIME BTDM mode (this prebuilt core is
+// CONFIG_BTDM_CONTROLLER_MODE_BTDM) - so the diet moved to
+// btStartMode(BT_MODE_CLASSIC_BT) BEFORE begin(), which releases the BLE half
+// before esp_bt_controller_init() and is the same state the 3.x argument
+// reached. Both forms and the version guard that picks between them are the
+// contract now: dropping any one of them silently returns the car to BTDM and
+// costs ~36 kB of the heap the rest of this firmware needs.
+const btSrc = code(raw("BluetoothComm.cpp"));
+const bt3x = /SerialBT\.begin\(\s*[^,)]+\s*,\s*[^,)]+\s*,\s*true\s*\)/.test(btSrc);
+const bt4x = /btStartMode\(\s*BT_MODE_CLASSIC_BT\s*\)/.test(btSrc);
+const btGuard = /ESP_ARDUINO_VERSION_MAJOR\s*>=\s*4/.test(btSrc);
+if (!bt3x || !bt4x || !btGuard) {
+  const missing = [
+    bt3x ? null : "the 3.x call SerialBT.begin(name, false, true)",
+    bt4x ? null : "the 4.x classic-only start btStartMode(BT_MODE_CLASSIC_BT)",
+    btGuard ? null : "the ESP_ARDUINO_VERSION_MAJOR >= 4 guard that selects between them",
+  ].filter(Boolean).join(", ");
+  fail("bt-heap", `BluetoothComm::begin() does not bring the radio up classic-BT-only - missing ${missing}. The BTDM default allocates the BLE controller+host memory this SPP-only car never uses (issue 6), which on core 4.0.0 is ~36 kB of the heap the run-time needs`);
 } else {
-  pass("bt-heap", "the radio comes up ESP_BT_MODE_CLASSIC_BT, so core 3.3.12 releases the unused BLE memory before the controller starts");
+  pass("bt-heap", "the radio comes up ESP_BT_MODE_CLASSIC_BT on both cores - 3.x via begin(name,false,true), 4.x via btStartMode(BT_MODE_CLASSIC_BT) before begin()");
 }
 
 // ---- 7. the page-send loop cannot starve the watchdog (U-95/F-77) -------
@@ -1420,23 +1439,49 @@ if (!wifiBr || !btBr || !ajBr) {
   pass("settings-round-trip", "each toggle persists to NVS before it is acked, answers with the state it holds, is reported on both the STATE line and the /status JSON, and the last-transport-off clamp stands");
 }
 
-// Q1: boot auto-join remains opt-in. A power-up with no explicit opt-in must
-// stay on the own hotspot; the app's remembered-router switch sends
-// WIFICFG;AUTOJOIN;ON to opt in. Three source facts carry that: the NVS READ
-// defaults false, armBootAutoJoin() honours the flag, and FACTORY;RESET returns
-// a virgin board to that default. check-webpage-js.mjs
-// pins the load default independently with its own FAIL text (companion gate,
-// same claim, two harnesses — mutants M127-M129 prove this one).
-if (!/getBool\s*\(\s*"boot_autojoin"\s*,\s*false\s*\)/.test(wscPlain)) {
-  fail("boot-hop-off", "loadStoredWifi() no longer defaults boot_autojoin to OFF - a fresh car would boot-hop without the app's remembered-router switch opting in");
+// T4 (2026-11-26 device round) — the requirement INVERTED here. Q1 stopped the
+// power-up hop because a BLOCKING join could stall boot; the join is
+// non-blocking now (probe-first scan, the handle() step machine, a 15 s quiet
+// window, own-AP fallback), so the car is expected back on the last-SWITCHED
+// router at power-up. Three source facts carry that: the NVS READ defaults
+// true, armBootAutoJoin() still honours the flag (so WIFICFG;AUTOJOIN;OFF
+// remains a working switch), and FACTORY;RESET returns a virgin board to that
+// default — which still cannot hop anywhere, because the wipe clears the
+// stored router. check-webpage-js.mjs pins the load default independently with
+// its own FAIL text (companion gate, same claim, two harnesses — mutants
+// M127-M129 prove this one).
+//
+// The rule id stays `boot-hop-off` so M127-M129 keep pointing at it; the name
+// is now historical (it asserts the boot hop is ON by default, non-blocking).
+if (!/getBool\s*\(\s*"boot_autojoin"\s*,\s*true\s*\)/.test(wscPlain)) {
+  fail("boot-hop-off", "loadStoredWifi() no longer defaults boot_autojoin to ON - the car would stay on its own AP at power-up instead of returning to the last switched router (T4)");
 } else if (!bootArmBody) {
   fail("boot-hop-off", "could not locate WebServerComm::armBootAutoJoin() - check this rule still matches the code");
 } else if (!/if\s*\(\s*!bootAutojoin_\s*\)/.test(bootArmBody)) {
-  fail("boot-hop-off", "armBootAutoJoin() no longer honours bootAutojoin_ - WIFICFG;AUTOJOIN;OFF becomes a switch that reads one way and does nothing, and the stopped default has no effect");
-} else if (!/bootAutojoin_ = false;/.test(wscPlain)) {
-  fail("boot-hop-off", "FACTORY;RESET no longer restores the virgin-board default (boot auto-join OFF) - a fresh start would hop to a router again");
+  fail("boot-hop-off", "armBootAutoJoin() no longer honours bootAutojoin_ - WIFICFG;AUTOJOIN;OFF becomes a switch that reads one way and does nothing, and the ON default has no effect");
+} else if (!/bootAutojoin_ = true;/.test(wscPlain)) {
+  fail("boot-hop-off", "FACTORY;RESET no longer restores the virgin-board default (boot auto-join ON) - a wiped car would keep the old hop setting instead of the default (T4)");
 } else {
-  pass("boot-hop-off", "boot auto-join defaults OFF and is honoured (load default + arm guard + factory default): the app or console must opt in with WIFICFG;AUTOJOIN;ON");
+  pass("boot-hop-off", "boot auto-join defaults ON and is honoured (load default + arm guard + factory default): the car returns to its last switched router, non-blocking, and a wiped car stays on its own AP because the router was wiped too");
+}
+
+// ---- core pin agreement -------------------------------------------------
+// CI and the local syntax gate must build the SAME core, or neither proves the
+// binary the owner flashes. This has drifted twice: 3.3.12 locally vs 3.3.11 in
+// CI (U-96f), then a workflow pinned to 4.0.0 while $coreV still named 3.3.12.
+// Both times every gate stayed green. Bump one, bump the other, or this fails.
+const wfText = raw(".github/workflows/arduino-ci.yml");
+const synText = raw("tools/check-firmware-syntax.ps1");
+const wfPin = (wfText.match(/name:\s*esp32:esp32\s*\n\s*version:\s*["']?([0-9]+\.[0-9]+\.[0-9]+)["']?/) || [])[1];
+const gatePin = (synText.match(/\$coreV\s*=\s*["']([0-9]+\.[0-9]+\.[0-9]+)["']/) || [])[1];
+if (!wfPin) {
+  fail("core-pin", "arduino-ci.yml has no `name: esp32:esp32` + `version: x.y.z` entry - the gate cannot tell what CI installs, so a drifted pin would go unnoticed");
+} else if (!gatePin) {
+  fail("core-pin", "check-firmware-syntax.ps1 no longer sets $coreV - the local gate would compile against some other core than CI shows");
+} else if (wfPin !== gatePin) {
+  fail("core-pin", `core versions drifted: arduino-ci.yml installs ${wfPin} while check-firmware-syntax.ps1 compiles with $coreV ${gatePin} - a green CI build would not be the core the syntax gate (or the bench) uses`);
+} else {
+  pass("core-pin", `CI and the syntax gate both build core ${wfPin}`);
 }
 
 // The one thing this gate cannot check is the thing that matters most: that a

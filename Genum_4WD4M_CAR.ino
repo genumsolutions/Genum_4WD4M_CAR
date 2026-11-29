@@ -1,7 +1,7 @@
 // =====================================================================
 // Genum_4WD4M_CAR — multimode 4WD4M car firmware (ESP32 + L298N)
 // File: Genum_4WD4M_CAR.ino — entry point: boot, boot splash, watchdog,
-//       mode-switch wiring (BT ↔ SERVER)
+//       drive-mode wiring + transport enforcement (always-on web + SPP)
 // Property of GENUM SOLUTIONS PVT. LTD.
 //
 // =====================================================================
@@ -260,6 +260,15 @@ void setup() {
     // REPLY=… (bounded ≤191 bytes, three events per GET window).
     const bool isLogCmd = webServerComm.handleLogCommand(cmd);
     if (!isRouterCmd && !isWifiCmd && !isFactoryCmd && !isLogCmd) return false;
+    // T10/T3 (2026-11-26 device round): a successful FACTORY;RESET has wiped
+    // NVS. The running session's RAM copies (mode, speed) and the OLED must
+    // land on the same defaults in THIS tick, or the panel keeps the pre-reset
+    // state and the app's next sync reads it straight back. Keyed on the reply,
+    // so a FACTORY? query or a syntax error can never trigger a wipe's side
+    // effects.
+    if (isFactoryCmd && webServerComm.lastWifiReply() == "FACTORY;CLEARED") {
+      modeManager.factoryResetState();
+    }
     if (webServerComm.lastWifiReply().length() > 0) {
       modeManager.queueReply(webServerComm.lastWifiReply().c_str());
       // T-35/T-63: fan the reply out over EVERY connected transport (STATE
@@ -391,7 +400,135 @@ static bool ensureBtAdvertising() {
   return btComm.begin();
 }
 
+// U-129 (owner 2026-11-21): EXCLUSIVE LINK OWNERSHIP.
+//
+// The owner's rule, verbatim: *"at first boot show both network open for the
+// connection and when one gets connected turn off the other method… and both
+// open up once the car is disconnected"*. So the two transports are OFFERED
+// together but SERVED one at a time, and the model treats them as two methods
+// rather than one radio:
+//
+//   offer state   both up, nobody connected   (heap ~21.7 kB — the window the
+//                 measured both-links floor describes, now only transient)
+//   Wi-Fi owner   a station joined the own AP, or a WS client is driving the
+//                 car — Bluetooth is stopped  (heap ~123 kB)
+//   BT owner      an SPP client is attached — the own AP is parked
+//                 (heap ~81 kB)
+//
+// Tie-break, deliberately and only one way: if BOTH are live in the same pass,
+// Wi-Fi keeps the link. It is the cheaper survivor (123 kB vs 81 kB left), it is
+// the link with a UI that can explain itself (the page), and it is the one whose
+// teardown is free (BluetoothSerial::end() does not touch the Wi-Fi driver).
+//
+// Parking is NOT the owner's transport OFF: no setting is persisted, `webUp`
+// stays true, and the park ends by itself `LINK_OWNER_HOLD_MS` after the last
+// client goes away. The hold exists because a phone drops its link for a second
+// all the time (screen off, Wi-Fi roaming) and each drop must not churn the
+// other radio. While anything is live the hold never starts, so a busy session
+// cannot flap.
+static bool btParked = false;    // Bluetooth stopped because Wi-Fi owns the link
+static bool wifiParked = false;  // own AP parked because Bluetooth owns the link
+static unsigned long linkIdleSinceMs = 0;
+
+static void arbitrateLinkOwnership() {
+  // Only meaningful while BOTH methods are enabled. One method on is the owner's
+  // own choice and the transport-enforcement chain below already holds it up.
+  if (!(webServerComm.wifiEnabled() && webServerComm.btEnabled())) {
+    if (btParked || wifiParked) {
+      btParked = false;
+      wifiParked = false;
+      webServerComm.setOtherLinkParked(false);
+      linkIdleSinceMs = 0;
+    }
+    return;
+  }
+
+  // Liveness is a DRIVER/STACK FACT, never a belief: a live WS client or an
+  // attached SPP client.
+  //
+  // S-04 (owner bench report 2026-11-23): a station that is merely ASSOCIATED to
+  // the own AP is no longer counted as a live Wi-Fi link. Android keeps the
+  // Wi-Fi association after the app is closed, so `apStationCount() > 0` stayed
+  // true with nobody driving, which held the U-129 park open against Bluetooth
+  // forever: BT was stopped, `setOtherLinkParked(true)` kept LINKCAP at 0, and
+  // the app then refused every reconnect until the car was power-cycled -
+  // exactly the "car busy, works after a power cycle" report. The car's own
+  // page talks over the port-81 WebSocket, so `hasWsClients()` is the true
+  // "a page is open" signal and the station count adds only false positives.
+  const bool wifiLive = webServerComm.hasWsClients();
+  const bool btLive = btUp && btComm.connected();
+  const unsigned long now = millis();
+
+  if (wifiLive || btLive) linkIdleSinceMs = 0;
+
+  if (wifiLive) {
+    if (btUp) {
+      btComm.stop();
+      btUp = false;
+    }
+    if (!btParked || wifiParked) {
+      btParked = true;
+      if (wifiParked) {
+        // The station path came back while BT owned the link (the owner joined a
+        // router, or the app reached the car over one): Wi-Fi takes over.
+        webServerComm.resumeAP();
+        wifiParked = false;
+      }
+      webServerComm.setOtherLinkParked(true);
+      Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
+                    "(free=%u)\n",
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
+    return;
+  }
+
+  if (btLive) {
+    if (!wifiParked) {
+      webServerComm.suspendAP();
+      wifiParked = true;
+      btParked = false;
+      webServerComm.setOtherLinkParked(true);
+      Serial.printf("[LINK] Bluetooth owns the link - own AP parked until "
+                    "disconnect (free=%u)\n",
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
+    return;
+  }
+
+  // Nothing is live. Both methods are already offered unless one is parked; a
+  // parked one re-opens only after the hold, so a one-second drop does not churn
+  // the sibling radio.
+  if (!btParked && !wifiParked) return;
+  if (linkIdleSinceMs == 0) {
+    linkIdleSinceMs = now;
+    return;
+  }
+  if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
+  if (wifiParked) {
+    webServerComm.resumeAP();
+    wifiParked = false;
+  }
+  if (btParked) {
+    // Cleared, not raised here: the transport-enforcement chain below owns every
+    // BT raise (it applies the idempotent ensureBtAdvertising() retry), and two
+    // owners of the same radio start is how a raise loop gets written.
+    btParked = false;
+  }
+  webServerComm.setOtherLinkParked(false);
+  linkIdleSinceMs = 0;
+  Serial.printf("[LINK] no live client - both methods open again (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
 void loop() {
+  // The loop NEVER bails out on low heap. An earlier "aggressive heap guard"
+  // returned here below 16 kB - a threshold above the 13-18 kB this car actually
+  // runs at with both radios up - so the beacons stayed on while nothing consumed
+  // the command path or pumped the sockets: the owner's "connects, then freezes".
+  // The heap floors that remain live INSIDE the operations that allocate
+  // (broadcast deferral, scan refusal, join retry), where refusing is honest and
+  // reversible. Driving and the command path always run.
+  //
   // F-24: feed the loopTask watchdog every iteration.
   esp_task_wdt_reset();
   // U-106: refresh the flash-free crash breadcrumb (free-heap low-water + millis)
@@ -437,6 +574,19 @@ void loop() {
   bool wifiEn = webServerComm.wifiEnabled();
   bool btEn = webServerComm.btEnabled();
   if (!wifiEn && !btEn) wifiEn = true;  // clamp: never both off
+  // U-129: a park belongs to the both-methods posture. The moment the owner
+  // turns one method off, no arbitration can own the link any more and the
+  // parked sibling is that method's business again — the chains below raise it.
+  if (!(wifiEn && btEn) && (btParked || wifiParked)) {
+    btParked = false;
+    wifiParked = false;
+    webServerComm.setOtherLinkParked(false);
+    linkIdleSinceMs = 0;
+  }
+
+  // U-129: decide who OWNS the link before the enforcement chain, so a parked
+  // sibling is not immediately "started because it is down" by it.
+  arbitrateLinkOwnership();
 
   if (wifiEn && btEn) {
     // Both enabled: start whatever is down, idempotently. The own hotspot is
@@ -450,8 +600,8 @@ void loop() {
     bool shouldStartBt = false, shouldStartWeb = false;
     {
       TRANSPORT_POWER_ENTER_CRITICAL();
-      shouldStartBt = !btUp;
-      shouldStartWeb = !webUp;
+      shouldStartBt = !btUp && !btParked;
+      shouldStartWeb = !webUp && !wifiParked;
       if (shouldStartWeb) webUp = true;
       TRANSPORT_POWER_EXIT_CRITICAL();
     }

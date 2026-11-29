@@ -1,5 +1,52 @@
 # TODO — Genum_4WD4M_CAR
 
+## 2026-11-27 U-143 — WIP (not flashed)
+
+Owner audit round, both cars. Findings and evidence live in
+`../todo/2026-11-27-owner-audit.md`. Two defects fixed in this tree (1.3.23):
+
+- **U-143a** `FACTORY;RESET` now resets the live webpage setting (`pageOff_ = false`).
+The wipe removed the NVS key but left the RAM flag, so a muted page stayed muted
+until the next power cycle — one setting that did not return to its default.
+- **U-143b** the boot OLED join row now requires `bootAutojoin_`: with "remember
+last router" OFF the panel shows the own hotspot instead of naming a saved router
+the car is deliberately not joining.
+
+**U-144 (same day, 1.3.24):** residue pass only — stale `BT ↔ SERVER` header, the
+retired `ESP_CLI` page note, the auto-join-OFF claim in the wipe comment, a
+duplicate `<pgmspace.h>` include, and a wrong `BT` in the boot-defaults log. No
+behaviour change.
+
+Gates: contract 0 failures, webpage-js all PASS, syntax 9/9, real compile
+1,899,054 B flash / 81,416 B RAM with 0 warnings. Flash + device round still owed,
+so this stays `WIP`.
+
+## 2026-11-26 device round — OPEN
+
+First on-car test of 4.0.0. The cross-repo queue is `../todo/2026-11-26-device-test.md`:
+T3 (disconnect state/OLED — `WIP` in both trees 2026-11-26), T4 (boot to last router), T9 (state
+survives power cycle), T10 (reset also clears the DB — firmware half done with T3), T6 (motor
+lag/jitter), T7 (page D-pad position — code done, unflashed), T5 (port every fix to the 2WD1M
+tree). T4 will trip the `boot-hop-off` gates on purpose; update the gate literals with the new
+requirement instead of deleting the rule.
+
+**T3 as landed here:** `ModeManager::resetHeldDriveState()` is the single definition of "back to
+boot defaults" for held drive state, called by `onLinkLost()` (the `isConnectedNow()` true→false
+edge in `checkFailsafe()`) and by `factoryResetState()` (`FACTORY;RESET`). Speed drops to
+`MIN_SPEED`, the drive is stopped in the same loop (`runsAutonomous` exempt, like the failsafe),
+and the panel repaints idle in that tick without waiting for the 1 s broadcast or asking
+`hasWsClients()`. Code only — **not flashed**, so the acceptance in the detail file is unproven.
+
+**T4 as landed here:** `loadStoredWifi()` defaults `boot_autojoin` to **true**, `FACTORY;RESET`
+restores that default (and still cannot hop — the wipe clears `storedSsid_`), and the boot-join
+OLED row now shows `AP:<ssid>,joining <n>s`. The gate literal, the companion page check and
+mutants M127–M129 were inverted with the code (rule id `boot-hop-off` kept so the mutants still
+resolve).
+
+**T10 as landed here:** `FACTORY;RESET` now reaches `ModeManager::factoryResetState()` from the
+`.ino` system hook (keyed on the `FACTORY;CLEARED` reply) so the panel and RAM land on defaults in
+the same tick. **Not flashed.**
+
 ## Phase 0 — repo baseline + rename (2026-09-28) — DONE
 - [x] **P0-1** fresh copy from donor 1.8.4 (`d0bf8c0`) via `git archive` — no `.git/`, no
       `secrets.h`, no `build/`, donor TRACKS not carried
