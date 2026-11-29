@@ -8,8 +8,31 @@ made `Config.h` hard to read, diff and blame. The notes were worth keeping; the
 one-line dump was not. `Config.h:10` remains the source of truth for the value.
 
 > UNFLASHED. Everything from 1.2.4 down was source-only when written; the bench
-> car was still on an older build. See `TRACKS/SESSION-2026-10-22-U120.md` for
-> the current resume point.
+> car was still on an older build. This release is 3.0.0 (source-complete, not yet
+> flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
+
+## 3.0.0 (2026-11-29) — version release; all fixes from 1.3.22–1.3.24 in scope
+
+- This is the first **3.0.0** build of the 4WD4M car firmware. It bundles every fix
+  written since 1.3.22: U-142 (SPP liveness — current-attachment report and the 1.3.22
+  TX-progress proof), U-143 (FACTORY;RESET restores the webpage setting; boot OLED only names
+  the saved router when auto-join is ON), U-144 (residue cleanup), U-133 (the SPD floor moves
+  the car and the ramp does not eat demand), U-132 (soft-start + reversal dead-time + project
+  identity on the wire), the ESP32 core 4.0.0 radio diet (classic-BT-only bring-up) and removal of
+  the guards that froze the car on the low-heap boot, the Bluetooth-only boot transport policy, the
+  dual-link and link-admission guards, the heap-guard trio (status floor, scan floor, page stall-abort),
+  the event log, the settings round-trip gating, the page-state STATE key, the boot auto-join
+  probe-first, and the offline version bump to 3.0.0.
+- **The connection-country problems the owner reported are all in scope.** Bluetooth pairs but would
+  not connect, the own hotspot was visible but would not join, the OLED blinked networks when not
+  connected / showed the connected network when one was connected / allowed only one transport at a
+  time, and the cars did not remember their settings/state — every one of those symptoms has a
+  documented fix above this line.
+- **Wiped on first boot.** Per the U-98 ruling, changing the value to 3.0.0 is a version change, so
+  the first boot after a flash erases the saved routers and transport toggles and boots AP-only. Re-add
+  the router on the bench (RUNSHEET Step 5).
+- Verified build (local arduino-cli core 3.3.12, `esp32:esp32:esp32:PartitionScheme=huge_app`; the CI pin is 4.0.0):
+  **1,831,778 B (58%) flash / 79,388 B (24%) RAM**, compiled clean. Re-run on core 4.0.0 for the CI-comparable figure.
 
 ## 1.3.24 (2026-11-27) — U-144: residue cleanup, no behaviour change
 

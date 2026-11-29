@@ -1,4 +1,4 @@
-Version 1.3.24
+Version 3.0.0
 
 # 4WD4M Car — Genum_4WD4M_CAR (v2 fleet reference design)
 
@@ -20,7 +20,7 @@ no donor tags** (fresh git history, owner ruling R-2). The donor repo remains un
 | Bluetooth SPP name | **`4WD4M Car`** (PIN 1234) — `Config.h` `BT_SPP_NAME` (U-110: renamed from `4WD CAR` so the phone list, the OLED and the app match; re-pair once after the change) |
 | Wi-Fi AP SSID | **`4WD4MCar_WiFi`** (open) — `Config.h` `WIFI_AP_NAME` (1.3.5: the ONE own-hotspot name fleet-wide; the donor `WirelessCar_Wifi` and the older `4WDCar_Wifi` are fully removed) |
 | AP subnet | **192.168.245.1/24** (NOT 192.168.4.x — phone-side subnet collision is a proven past bug; the .244 subnet belongs to the WIRELESS car so two cars can coexist) |
-| FW_NAME / FW_VERSION | `4WD4M Car` / `1.3.24` — `Config.h` |
+| FW_NAME / FW_VERSION | `4WD4M Car` / `3.0.0` — `Config.h` |
 
 ## 3. Modes (fleet 9-token registry + CAPS)
 
@@ -81,6 +81,16 @@ STATE) · `BluetoothComm` (SPP transport) · `WebServerComm` (AP/STA + HTTP/WS +
 gitignored, never committed; the sketch compiles without it).
 
 ## 8. Changelog
+
+- **3.0.0 (2026-11-29)** — version release. One build carrying every fix written since
+  1.3.22: U-142 (SPP liveness — the current-attachment report and the TX-progress proof),
+  U-143 (FACTORY;RESET restores the webpage setting; the boot OLED only names the saved
+  router when auto-join is ON) and U-144 (residue cleanup). Build measured with the local
+  `arduino-cli` (core 3.3.12, huge_app): **1,831,778 B (58%) flash / 79,388 B (24%) RAM**;
+  the CI pin is core 4.0.0, so that figure still needs a 4.0.0 run. **Not flashed yet**
+  (F-61) — and the version change means the first boot wipes the saved routers and
+  transport toggles and comes up AP-only; re-add the router on the bench (RUNSHEET Step 5).
+  Full notes: `TRACKS/CHANGELOG.md`.
 
 - **Unreleased (based on 1.3.19):** boot now honors the persisted Wi-Fi and
   Bluetooth switches before raising either radio. Bluetooth-only startup no
