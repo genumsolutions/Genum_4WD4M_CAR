@@ -117,8 +117,13 @@ jobs:
         uses: arduino/compile-sketches@v1
         with:
           fqbn: esp32:esp32:esp32:PartitionScheme=huge_app
+          # Point at the sketch FILE, not `.`: a directory path is searched
+          # recursively, which picked up every vendored sketch under
+          # libraries/WebSockets/examples/** (they target ESP8266/rpcWiFi/AVR
+          # boards) and failed the compile job after the library folder was
+          # added. A file path compiles just its parent folder — this sketch.
           sketch-paths: |
-            - .
+            - Genum_4WD4M_CAR.ino
           platforms: |
             # Core 4.x is NOT in Arduino's default package index (it stops at
             # 2.x/3.x), so a bare `version: 4.0.0` fails the install with
@@ -130,4 +135,4 @@ jobs:
           libraries: |
             - name: U8g2
             - name: WebSockets
-          enable-deltas-report: true
+          enable-deltas-report: false

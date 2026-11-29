@@ -3,6 +3,7 @@
 secrets.h
 
 # ---- Arduino / build artifacts ----
+.build/
 build/
 build.*/
 *.hex
