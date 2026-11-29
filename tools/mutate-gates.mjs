@@ -48,7 +48,7 @@
 // available here.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -98,13 +98,21 @@ function takeSnapshot(files) {
   scratch = mkdtempSync(join(tmpdir(), "genum-mutate-"));
   for (const f of files) {
     const bytes = readBytes(f);
-    snapshot.set(f, bytes);
+    snapshot.set(f, { bytes, atime: statSync(rel(f)).atime, mtime: statSync(rel(f)).mtime });
     writeFileSync(join(scratch, f.replace(/[\\/]/g, "_")), bytes);
   }
 }
 
+// Bytes first, then the timestamps. A byte-exact restore that leaves every
+// source file stamped "modified a second ago" makes the whole tree look dirty
+// in an editor and trains the owner to ignore that signal, which is exactly how
+// a real stray edit gets waved through. Restoring atime/mtime keeps `git status`
+// clean AND the file list quiet.
 function restoreAll() {
-  for (const [f, bytes] of snapshot) writeFileSync(rel(f), bytes);
+  for (const [f, snap] of snapshot) {
+    writeFileSync(rel(f), snap.bytes);
+    utimesSync(rel(f), snap.atime, snap.mtime);
+  }
 }
 
 /** Replace `find` with `repl`, requiring the anchor to be present EXACTLY once.
@@ -648,14 +656,17 @@ const mutants = [
   // own beacon broadcasting. Three independent ways back to that state, one per
   // assert in `wifi-off-hides-ap` - plus the two `page-always-on` regressions
   // (a client gate on the page, and a parked beacon while Wi-Fi is on).
+  // U-129: suspendAP() issues the same softAPdisconnect(), so the anchor carries
+  // the comment line that only stop()'s teardown has — a bare call is no longer
+  // unique and a silently-inert mutant would report itself as a good gate.
   { id: "M91", rule: "wifi-off-hides-ap", file: WSC,
-    find: "WiFi.softAPdisconnect(true);",
-    repl: "if (apRunning_) WiFi.softAPdisconnect(true);",
+    find: "up, and this path wants the radio down either way.\n  WiFi.softAPdisconnect(true);",
+    repl: "up, and this path wants the radio down either way.\n  if (apRunning_) WiFi.softAPdisconnect(true);",
     why: "the teardown is gated on the believed flag again - stop() skips softAPdisconnect() whenever apRunning_ is stale, which is exactly the AP_STA<->AP bounce the flag is force-written around (issue 7's 'the hotspot is still there')" },
 
   { id: "M92", rule: "wifi-off-hides-ap", file: WSC,
-    find: "if (wifiEnabled_ && !apRunning_ && apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
-    repl: "if (!apRunning_ && apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
+    find: "if (wifiEnabled_ && !apRunning_ && !apSuspended_ &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
+    repl: "if (!apRunning_ && !apSuspended_ &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
     why: "handle()'s AP retry no longer checks the transport switch - stop() clears apRunning_, so the very next pass re-creates the beacon ~2 s after Wi-Fi OFF and nothing ever takes it down again" },
 
   { id: "M93", rule: "wifi-off-hides-ap", file: WSC,
@@ -850,23 +861,24 @@ const mutants = [
     repl: '       "\\"event_log_count\\":%lu"',
     why: "the /status JSON no longer carries page_on - the web transport cannot read the page-server state, so an app on Wi-Fi holds a stale panel" },
 
-  // Q1 (owner 2026-10-22): the firmware boot-hop is STOPPED by default. Three
-  // source facts carry the claim (load default, arm guard, factory default) —
-  // each gets a mutant so the contract rule `boot-hop-off` cannot go decorative.
+  // T4 (2026-11-26 device round): the firmware boot-hop is ON by default (Q1's
+  // blocking join is gone). Three source facts carry the claim (load default,
+  // arm guard, factory default) — each gets a mutant so the contract rule
+  // `boot-hop-off` cannot go decorative.
   { id: "M127", rule: "boot-hop-off", file: WSC,
-    find: '  bootAutojoin_ = prefs.getBool("boot_autojoin", false);',
-    repl: '  bootAutojoin_ = prefs.getBool("boot_autojoin", true);',
-    why: "the boot auto-join load default flips back ON - a power-up hops to the last-used router again, undoing Q1 (the owner's stopped boot-hop)" },
+    find: '  bootAutojoin_ = prefs.getBool("boot_autojoin", true);',
+    repl: '  bootAutojoin_ = prefs.getBool("boot_autojoin", false);',
+    why: "the boot auto-join load default flips back OFF - the car stays on its own AP at power-up instead of returning to the last switched router (T4)" },
 
   { id: "M128", rule: "boot-hop-off", file: WSC,
     find: '  if (!bootAutojoin_) {\n    FW_LOG_VERBOSE("[WIFICFG] boot auto-join disabled - staying on own hotspot\\n");\n    return;\n  }',
     repl: '  if (false) {\n    FW_LOG_VERBOSE("[WIFICFG] boot auto-join disabled - staying on own hotspot\\n");\n    return;\n  }',
-    why: "armBootAutoJoin() stops honouring the flag - WIFICFG;AUTOJOIN;OFF reads OFF and still hops, and the stopped default changes nothing (a lying switch)" },
+    why: "armBootAutoJoin() stops honouring the flag - WIFICFG;AUTOJOIN;OFF reads OFF and still hops, and the ON default changes nothing (a lying switch)" },
 
   { id: "M129", rule: "boot-hop-off", file: WSC,
-    find: '    // Q1 (2026-10-22): a fresh start does NOT hop to a router.\n    bootAutojoin_ = false;',
-    repl: '    // Q1 (2026-10-22): a fresh start does NOT hop to a router.\n    bootAutojoin_ = true;',
-    why: "FACTORY;RESET returns a board that HOPS - a fresh start is supposed to be the virgin default (boot auto-join OFF), so the wipe's clean state is wrong again" },
+    find: '    // T4 (2026-11-26): the virgin-board default follows the new ON default.\n    // A wipe still cannot hop anywhere: FACTORY;RESET clears `storedSsid_`\n    // below, so armBootAutoJoin() finds no router and stays on the own AP.\n    bootAutojoin_ = true;',
+    repl: '    // T4 (2026-11-26): the virgin-board default follows the new ON default.\n    // A wipe still cannot hop anywhere: FACTORY;RESET clears `storedSsid_`\n    // below, so armBootAutoJoin() finds no router and stays on the own AP.\n    bootAutojoin_ = false;',
+    why: "FACTORY;RESET leaves a wiped board on a NON-default setting - a fresh start is supposed to match the virgin default (boot auto-join ON), so the wipe's clean state is wrong again (T4)" },
 
   // U-120 B (owner 2026-10-22, "when i turn off it automatically toggles to
   // on"): the APP's page verb WIFICFG;WIFI;PAGE;… starts with ";WIFI" and the
@@ -1059,9 +1071,9 @@ for (const m of selected) {
 
 console.log("");
 const drifted = [];
-for (const [f, bytes] of snapshot) {
+for (const [f, snap] of snapshot) {
   const now = readBytes(f);
-  if (Buffer.compare(bytes, now) !== 0) drifted.push(f);
+  if (Buffer.compare(snap.bytes, now) !== 0) drifted.push(f);
 }
 if (drifted.length) {
   console.error(`RESTORE WAS NOT BYTE-EXACT: ${drifted.join(", ")}`);

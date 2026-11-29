@@ -3,6 +3,133 @@
 > Owner-at-the-bench sheets. Test order per standing rule: physical remote first — EXCEPT this
 > car, until O-3 (remote pairing update for `4WD4M Car`) lands → app-first for round 1.
 
+## 2026-11-27 round — U-143: reset restores the webpage setting; boot row respects AUTOJOIN (flash **1.3.24** — DEVICE VERIFY PENDING)
+
+> Written 2026-11-27 from the owner's rule *"reset everything to the default ones"*
+> and *"show the last saved router only if remember-last-router is on"*. Source-traced
+> against this repo's `main`; nothing below is device-verified (F-61). Run these
+> BEFORE the U-142 rows so the reset row leaves the car clean for them.
+
+- [ ] **U-143-1 — ⭐ reset returns the webpage to ON, without a power cycle.**
+      Turn the page off (`WIFICFG;WIFI;PAGE;OFF`, page answers the ghost page), then
+      send `FACTORY;RESET`. Within the same session `/status` reads `"page_on":1`
+      and `http://192.168.245.1/` serves the real page again. Under the fault the
+      page stayed muted until the next boot.
+- [ ] **U-143-2 — ⭐ the boot panel names the saved router ONLY when auto-join is on.**
+      Save a router and `WIFICFG;AUTOJOIN;OFF`, then cold-boot: the OLED must show
+      `WiFi : 4WD4MCar_WiFi` (the own hotspot) from the first frame, never
+      `WiFi : <saved router>` / `IP : joining Ns`. Switch `AUTOJOIN;ON` and cold-boot
+      again: this time it must name the saved router while joining, then settle on
+      the joined SSID. A healthy router is required for the second half.
+
+## 2026-11-27 round — U-142: a stalled SPP socket is noticed and recovered (written for **1.3.22**; run on **1.3.24** — DEVICE VERIFY PENDING)
+
+> Written 2026-11-27 from the owner's bench report *"it connects the first cycle
+> or one time and then doesn't respond properly"*. Source-traced against this
+> repo's `main`; nothing below is device-verified (F-61). A healthy link now has
+> to prove itself by ACCEPTING BYTES, not by `hasClient()` alone.
+
+- [ ] **U-142-1 — ⭐ the first connect responds, and so does the second.** Connect
+      over Bluetooth, drive, disconnect, then connect again and drive. The reported
+      fault was a first connection that worked followed by a dead session.
+- [ ] **U-142-2 — ⭐ a dead socket is noticed, and the own hotspot returns WITHOUT
+      a power cycle.** Connect over Bluetooth, then walk the phone out of range (or
+      force-stop the app) so the socket dies without a clean SPP close. Within
+      ~35 s the serial should print `[LINK] no live client - both methods open
+      again`, the car's own hotspot becomes joinable, and `/status` reads
+      `"link_owner":"both"` and `"link_cap":1`.
+- [ ] **U-142-3 — the link comes back after the recovery.** Without re-flashing or
+      power-cycling, reconnect over Bluetooth and drive again.
+- [ ] **U-142-4 — ⚠ an IDLE live link must NOT be declared stalled.** Connect over
+      Bluetooth and leave everything alone for 90 s (no driving, no commands, phone
+      awake). The link must stay up: no `[LINK] … open again`, no `[BT-WD] Hard
+      restart`. This is the guard that the 30 s window never fires on an
+      idle-but-healthy link — if this row fails, the window is too short.
+- [ ] **U-142-5 — the car names the live owner and the capacity.** With Bluetooth
+      connected `/status` reads `"link_owner":"bt"` and `"link_cap":0` (the other
+      method is paused, not broken). After U-142-2 it reads `"both"` / `1`.
+- [ ] **U-142-6 — the flash is identifiable.** `/status` `"fw"` reads `1.3.24` (and
+      the OLED header agrees). If it reads anything else the flash did not take and
+      U-142-1..5 are not testing this build.
+
+## 2026-11-23 round — U-127: the drive path's stop behaviour (flash **1.3.19** — DEVICE VERIFY PENDING)
+
+> Written 2026-11-23, source-traced against this repo's `main`. These rows cover
+> the behaviour the tree actually implements, so the bench stops hunting for a
+> motor soft-start or a project token that no firmware here sends. Nothing below
+> is device-verified (F-61).
+
+- [ ] **U-127-1 — ⭐ 2 s of silence stops the motors, and the car comes back.**
+      Drive forward, then send nothing. After `FAILSAFE_TIMEOUT_MS` (2000 ms) the
+      motors stop, the OLED reads `Failsafe Stop`, `/status` `crash_count` does not
+      move, and the next command drives again. Repeat over Bluetooth and over
+      Wi-Fi/WebSocket — both take the same path.
+- [ ] **U-127-2 — an explicit stop is instant on all three verbs.** Forward →
+      `S`, then forward → `SPD0`, then forward → `ESTOP`. Each cuts the motors
+      immediately (there is no ramp to wait out), and `SPD0` keeps the stored
+      speed so the next `F` resumes at the same target.
+- [ ] **U-127-3 — speed changes are applied, not ramped.** Raise and lower the
+      speed while moving: the OLED `Speed` target and the actual drive change
+      together, at the commanded value. This row exists so "the motors snap on"
+      is read as current behaviour rather than as a defect report.
+- [ ] **U-127-4 — drive over both transports, no double-apply.** Drive over
+      Bluetooth, then over Wi-Fi; one press must produce one movement, never a
+      line applied twice.
+
+## 2026-11-23 round 2 — U-131: the bench-report fixes (flash **1.3.19** — DEVICE VERIFY PENDING)
+
+> Written 2026-11-23 against this repo's `main` after the S-01/S-02/S-04/S-12/
+> S-14/S-15 fixes. Each row names the snag it proves. Nothing here is
+> device-verified (F-61); record the observed values beside the tick. This car has
+> no servo, so S-11 deliberately does not appear.
+
+- [ ] **U-131-1 — ⭐ a second link is admitted after the app closes (S-04).**
+      Open the car's page over Wi-Fi and drive once, then close the app fully
+      (do NOT power-cycle the car). Connect over Bluetooth within the 4 s
+      `LINK_OWNER_HOLD_MS`: the car accepts it, the OLED switches to the BT link,
+      and `LINKCAP` is not 0. Then close BT and reconnect over Wi-Fi. Both
+      directions must work on one boot.
+- [ ] **U-131-2 — the last two OLED rows follow the live link (S-01).**
+      Idle: rows 3–4 keep alternating Wi-Fi / Bluetooth. Connect BT only: row 3
+      reads `Bluetooth : 4WD4M Car`, row 4 `Type : SPP`, and it stops blinking.
+      Wi-Fi only: `WiFi : <ssid>` / `IP : <ip>`. Both: `BT + WiFi connected` /
+      `IP : <ip>`. Disconnect: the idle rotation returns.
+- [ ] **U-131-3 — boot names the saved router, not the own hotspot (S-02).**
+      With a router saved and autojoin on, power-cycle: during the join the OLED
+      shows `WiFi : <saved ssid>` / `IP : joining...`, and only shows the own
+      hotspot if the join actually fails (after ~15 s). It must not flash the own
+      hotspot first and then flip on a normal join.
+- [ ] **U-131-4 — the page reports off while Bluetooth owns the link (S-12).**
+      BT linked: the app's Webpage switch reads OFF and says Bluetooth owns the
+      link; `http://<car-ip>/` does not answer. Disconnect BT and the page comes
+      back by itself, with the owner's stored toggle respected.
+- [ ] **U-131-5 — the car's page is landscape-only with the app's two-pad split
+      (S-14/S-15).** Portrait: one rotate-to-landscape notice, no stacked
+      controls. Landscape: left pad is the full cross (FWD/LFT/STOP/RGT/BWD); the
+      right pad is drawn but inert — pressing it must send nothing and the car
+      must not move. Each left-pad press produces exactly one movement, and the
+      page still shows the car's own IP.
+
+- [ ] **U-131-6 — motors ramp up, and reverse through a dead-time (U-132).**
+      Hold forward from rest: the wheels spin up over ~250 ms instead of snapping
+      to full duty (STATE `SPD=` still reads the commanded target at once). Full
+      forward → full reverse: a brief pause (~60 ms), then the opposite direction
+      ramps up — no instant pin flip and no jolt. `S` / `SPD0` / the 2 s failsafe
+      still cut power at once (that is U-127-2). Run ≥10 reversals and watch
+      `crash_count`: this row exists because the brownout reports came from
+      exactly that current step.
+- [ ] **U-131-7 — the car reports its project id (U-132).** `/status` carries
+      `"project":"4wd4mcar"` beside `"fw":"1.3.19"`, and every STATE line
+      carries `;PROJ=4wd4mcar`. With Wi-Fi OFF and Bluetooth linked the STATE line
+      must still carry it (no WS round-trip). In the app the car lands under the
+      4WD4M project card rather than under its free-text name.
+
+## Not implemented — do NOT test these yet
+
+> Re-checked 2026-11-23: **nothing is outstanding.** The motor soft-start /
+> reversal dead-time and the project identity both shipped (U-132) and are the
+> two rows above (U-131-6, U-131-7).
+
 ## Unreleased boot-policy check (based on **1.3.19** — DEVICE VERIFY PENDING)
 
 > Source-level fix only: setup now honors the persisted transport toggles before

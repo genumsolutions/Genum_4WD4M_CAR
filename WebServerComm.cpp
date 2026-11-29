@@ -30,7 +30,6 @@ static_assert(HTTP_BODY_BUDGET_MS < LOOP_TASK_WDT_TIMEOUT_MS,
 static_assert(LOOP_TASK_WDT_TIMEOUT_MS - HTTP_BODY_BUDGET_MS >= 1000ul,
               "F-77: leave at least 1s between the page-send budget and the watchdog, "
               "or the parser and the rest of loop() have no room");
-#include <pgmspace.h>
 #include <ESPmDNS.h>   // U-74: advertise the car by name on whatever network it is on
 
 WebServerComm* WebServerComm::instanceForWs = nullptr;
@@ -58,6 +57,11 @@ WebServerComm::WebServerComm()
   for (size_t i = 0; i < CMD_QUEUE_LEN; ++i) cmdQueue[i][0] = '\0';
   pendingModeBuf[0] = '\0';
   hasStoredWifi_ = false;
+  // S-02: the boot join window opens at construction and closes on the first
+  // real join verdict - not on the first WIFICFG, or saving a router would
+  // re-open it while the car is already running.
+  bootJoinPending_ = true;
+  bootJoinStartMs_ = 0;
   storedSsid_[0] = '\0';
   storedPass_[0] = '\0';
   // U-108 Phase 7: the app-provided clock starts UNSYNCED — the first `TIME;`
@@ -367,8 +371,17 @@ bool WebServerComm::handleFactoryCommand(const char* cmd) {
     }
     wifiEnabled_ = DEFAULT_WIFI_ENABLED;
     btEnabled_ = DEFAULT_BT_ENABLED;
-    // Q1 (2026-10-22): a fresh start does NOT hop to a router.
-    bootAutojoin_ = false;
+    // T4 (2026-11-26): the virgin-board default follows the new ON default.
+    // A wipe still cannot hop anywhere: FACTORY;RESET clears `storedSsid_`
+    // below, so armBootAutoJoin() finds no router and stays on the own AP.
+    bootAutojoin_ = true;
+    // U-143 (owner: "reset all the values, state and data and setting values
+    // to the default ones"). `pageOff_` is a SETTING and its default is ON, but
+    // the wipe only removed the NVS key: the live flag kept an OFF from before
+    // the reset, so the page stayed muted until the next power cycle. Reset the
+    // RAM copy with the other settings so the panel, the page and the stored
+    // choice all land on the same defaults in the same tick.
+    pageOff_ = false;
     configEpoch_ = 0;
     crashLogResetCounters();
     Serial.println("[FACTORY] botcfg namespace cleared - fresh start");
@@ -506,7 +519,12 @@ void WebServerComm::loadStoredWifi() {
   // choice on a new firmware version, so a re-flash boots AP-only.
   wifiEnabled_ = prefs.getBool("t_wifi", DEFAULT_WIFI_ENABLED);
   btEnabled_ = prefs.getBool("t_bt", DEFAULT_BT_ENABLED);
-  bootAutojoin_ = prefs.getBool("boot_autojoin", false);
+  // T4 (2026-11-26 device round): boot auto-join now defaults ON. Q1 stopped
+  // the power-up hop because a BLOCKING join could stall boot; the join is
+  // non-blocking now (probe-first scan, the handle() step machine, a 15 s
+  // quiet window, own-AP fallback), so the safe default is back to the owner's
+  // rule: the car returns to the last-SWITCHED router by itself.
+  bootAutojoin_ = prefs.getBool("boot_autojoin", true);
   // U-116 (owner 2026-10-19: the app's webpage toggle "is not turning off
   // the car's own webpage"): the PAGE verb and setPageOff() PERSIST
   // `page_off` (and stop() re-persists it), but nothing ever READ it back
@@ -659,8 +677,9 @@ bool WebServerComm::wipeRoutersOnFreshFirmware() {
   w.remove("last_ok_pass");
   w.remove("last_transport");
   // U-105: a fresh install returns transport config to its clean defaults
-  // (Wi-Fi ON, Bluetooth ON, boot auto-join OFF — Q1 2026-10-22: the removed
-  // key means the default applies, so a re-flash never boot-hops). The retired switches are
+  // (Wi-Fi ON, Bluetooth ON, boot auto-join ON since T4). A re-flash still
+  // starts AP-only, because this wipe removes the stored router credentials
+  // below — armBootAutoJoin() then has no target. The retired switches are
   // erased too: `ap_psave` / `allow_parallel` from U-100 (and any partial
   // write of the new keys), so no residue from an older firmware can survive.
   w.remove("t_wifi");
@@ -1604,6 +1623,12 @@ void WebServerComm::startOwnAP() {
   // "the car's own hotspot won't connect").
   WiFi.setTxPower(WIFI_POWER_11dBm);
   apTxPowerLow_ = true;  // handle() raises this once the boot window has passed
+  // CRITICAL: disable WiFi sleep modulation — this prevents beacon gaps that
+  // cause Android 'obtaining IP' timeouts. Without this, the beacon can blink
+  // out right when a phone races to join 4WD4MCar_WiFi, which surfaces as
+  // Android's intermittent 'unable to connect' from the phone's Wi-Fi
+  // search/connect menus.
+  WiFi.setSleep(false);
   const bool apOk = WiFi.softAP(apName.c_str(), /*passphrase=*/nullptr,
                                 apChannel, /*ssid_hidden=*/0,
                                 /*max_connection=*/4);
@@ -1779,6 +1804,9 @@ void WebServerComm::rejoinNetwork() {
   //
   // This is F-24/F-60 applied properly: no single blocking operation on the
   // connection path may be able to take the car down.
+  // U-133: a commanded switch opens the OLED's switch window (updateExtraInfo()
+  // closes it when the join lands, it runs out, or Wi-Fi is turned off).
+  switchStartMs_ = hasStoredWifi_ ? millis() : 0;
   pendingRejoin_ = hasStoredWifi_;
   staRetryCount_ = 0;
   staGiveUpLogged_ = false;
@@ -2338,6 +2366,11 @@ void WebServerComm::stop() {
   TRANSPORT_POWER_ENTER_CRITICAL();
   connectingPending_ = false;
   apRunning_ = false;
+  // U-129: an owner OFF outranks a park. Both ownership flags belong to the
+  // arbitration that the OFF just retired, and leaving either set would keep
+  // linkCapCode() reporting a refusal for a link nobody is holding.
+  apSuspended_ = false;
+  otherLinkParked_ = false;
   apTxPowerLow_ = false;  // U-111: a later startOwnAP() re-arms it
   staConnectedAtMs_ = 0;
   startedAsAP = false;
@@ -2399,8 +2432,59 @@ bool WebServerComm::admitSecondLink() {
 int WebServerComm::linkCapCode() const {
   if (!(wifiEnabled_ && btEnabled_)) return 1;
   if (linkCapRefused_) return 0;
+  // U-129: under exclusive ownership a parked sibling is a DECIDED "no second
+  // link right now" — the honest answer even though the heap is healthy. The
+  // app already consumes this as the multi-connect gate (linkCapacity.test.ts),
+  // so it states the truth instead of offering a link the car will park again.
+  if (apSuspended_ || otherLinkParked_) return 0;
   return ESP.getFreeHeap() >= LINK_ADMISSION_FLOOR_BYTES ? 1 : 0;
 }
+
+// U-129: EXCLUSIVE LINK OWNERSHIP — park the own AP while Bluetooth serves.
+//
+// Not stop(): stop() is the OWNER'S Wi-Fi-OFF (it persists page_off_ and drops
+// the station side). This is a temporary park that only touches the beacon, and
+// resumeAP() puts the same beacon back. The HTTP server is stopped with it so a
+// parked AP cannot answer on a stale interface; resumeAP() re-begins it.
+void WebServerComm::suspendAP() {
+  if (apSuspended_) return;
+  apSuspended_ = true;
+  if (serverRunning) {
+    server.stop();
+    serverRunning = false;
+  }
+  ws.close();
+  ws.disconnect();
+  stopMdns();
+  WiFi.softAPdisconnect(true);
+  TRANSPORT_POWER_ENTER_CRITICAL();
+  apRunning_ = false;
+  apTxPowerLow_ = false;  // a later resume re-arms the boot-window cap
+  TRANSPORT_POWER_EXIT_CRITICAL();
+  queueClear();
+  Serial.printf("[LINK] own AP parked - Bluetooth owns the link (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void WebServerComm::resumeAP() {
+  if (!apSuspended_) return;
+  apSuspended_ = false;
+  // Let the ONE existing bring-up path do the radio work: handle()'s FIN-40/D1
+  // retry owns startOwnAP(), its staBusy() guard and its backoff. Stamping the
+  // backoff into the past makes it fire on this very pass, with no second
+  // machine and no blocking softAP() from the command path.
+  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
+  if (!serverRunning) {
+    server.begin();
+    serverRunning = true;
+    ws.begin();
+  }
+  Serial.println("[LINK] own AP re-opened - both links offered again");
+}
+
+uint8_t WebServerComm::apStationCount() { return WiFi.softAPgetStationNum(); }
+
+bool WebServerComm::apIsUp() { return WiFi.softAPIP() != IPAddress(0, 0, 0, 0); }
 
 bool WebServerComm::isStaJoined() const { return WiFi.status() == WL_CONNECTED; }
 // U-70: the CURRENT network, as opposed to the stored target.
@@ -2436,6 +2520,12 @@ void WebServerComm::joinedSsid(char* out, size_t outLen) const {
 
 void WebServerComm::handle() {
   crashRtcMark("web");
+  // No heap bail here. handleClient() and ws.loop() are the ONLY way a Wi-Fi
+  // command reaches the car, and the only way an app/browser WebSocket completes
+  // its handshake - so skipping them below a heap floor does not protect the
+  // run-time, it silently disconnects the transport ("connects, then nothing").
+  // The floor lives inside broadcastStatus(), time-boxed, where a defer costs
+  // cadence and never the link.
   if (serverRunning) server.handleClient();
   // U-95 Phase 1b: a fresh window for the one call here nobody can tune.
   // ws.loop() can sit inside a partial-frame read for up to
@@ -2671,6 +2761,33 @@ void WebServerComm::handle() {
     }
   }
 
+  // U-128 (owner 2026-11-21: "when the app disconnects the car once in the same
+  // session the car's wifi doesn't connect the next start until the car
+  // restarts"). `apRunning_` is a BELIEF about the beacon, and nothing
+  // compared it with the driver after bring-up. A bounce that never went
+  // through stop() or a rejoin step can take the AP netif down while the flag
+  // stays true — and then the FIN-40/D1 retry below never runs.
+  //
+  // The AP interface reports 0.0.0.0 whenever its netif is down, so this is a
+  // FACT from the driver, not a second belief. A dead beacon is forced back
+  // through the SAME retry path that already handles a failed softAP(), so
+  // there stays exactly one recovery machine.
+  {
+    static unsigned long lastApHealthMs = 0;
+    const unsigned long apHealthNow = millis();
+    if (wifiEnabled_ && apRunning_ && !staBusy() &&
+        apHealthNow - lastApHealthMs >= AP_HEALTH_INTERVAL_MS) {
+      lastApHealthMs = apHealthNow;
+      if (WiFi.softAPIP() == IPAddress(0, 0, 0, 0)) {
+        TRANSPORT_POWER_ENTER_CRITICAL();
+        apRunning_ = false;
+        TRANSPORT_POWER_EXIT_CRITICAL();
+        lastApRetryMs_ = apHealthNow - AP_RETRY_INTERVAL_MS;  // retry this pass
+        FW_LOG("WARN: own AP netif is down while apRunning_ - re-arming\n");
+      }
+    }
+  }
+
   // FIN-40/D1: a softAP() that failed at bring-up (radio busy) is retried with
   // backoff until the beacon is actually up — apRunning_ only turns true on a
   // real success, so the car always ends up broadcasting its own hotspot.
@@ -2681,7 +2798,10 @@ void WebServerComm::handle() {
     // very next pass re-created the hotspot ~2 s (AP_RETRY_INTERVAL_MS) after
     // `WIFICFG;WIFI;OFF` — the owner's "the phone still sees the hotspot AND its
     // webpage" (issue 7). Wi-Fi OFF is forced down and STAYS down.
-    if (wifiEnabled_ && !apRunning_ && apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {
+    // U-129: `!apSuspended_` is second only because the wifi-off-hides-ap gate
+    // pins the `wifiEnabled_ && !apRunning_` prefix; the park is just as final.
+    if (wifiEnabled_ && !apRunning_ && !apSuspended_ &&
+        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {
       // U-76: never re-arm an AP bring-up while the STA is busy. `softAP()` and
       // `softAPConfig()` are both illegal then, and `softAP()` against a live
       // association can block long enough to trip the task watchdog - which is
@@ -2965,6 +3085,60 @@ void WebServerComm::stopMdns() {
 void WebServerComm::updateExtraInfo() {
   if (!modeManager) return;
   char extra[128];
+
+  // S-02 (owner bench report 2026-11-23): the boot join window.
+  //
+  // The owner sees the car's OWN hotspot on the panel for a second at every
+  // boot, then the saved router replaces it. That was never a stale read - the
+  // own AP really is up first (the page has to be reachable) and the station
+  // join takes a moment, so the apRunning_ branch below was painting
+  // "AP:<name>" in the gap because that is where the car was at that instant.
+  // An honest flash still tells the owner the wrong thing about where the car
+  // is going, so during the window the panel names the router the car is
+  // actually joining and says the address is not known yet. The own-hotspot row
+  // only appears if that join really does not land within the quiet window.
+  constexpr uint32_t BOOT_JOIN_QUIET_MS = 15000;
+  if (bootJoinStartMs_ == 0) bootJoinStartMs_ = millis();
+  // U-143: the join window only exists when boot auto-join is ON. With the
+  // owner's "remember last router" switch OFF the car deliberately stays on its
+  // own hotspot, so naming the saved router here would show a join that is not
+  // happening (the owner's rule is conditional on that switch being on).
+  if (bootJoinPending_ && (WiFi.status() == WL_CONNECTED || !bootAutojoin_ ||
+                           (millis() - bootJoinStartMs_) > BOOT_JOIN_QUIET_MS)) {
+    // Resolved either way: the join landed, it was never going to be attempted,
+    // or it had its chance and the AP is the truth from here on.
+    bootJoinPending_ = false;
+  }
+
+  // U-133 (owner 2026-11-24: "show the network switch timing on the car OLED",
+  // no storyboard/format change). A router SWITCH now gets the same honesty the
+  // boot join above got in S-02. `rejoinNetwork()` stamps `switchStartMs_`; while
+  // that window is open and the car is not yet on the router it was told to use,
+  // the panel names that router AND how long it has been trying. Without it the
+  // OLED kept showing the OLD network for the whole switch, so a slow switch and
+  // a switch that never happened looked identical — which is precisely the
+  // owner's "it shows the new router but doesn't switch" report (U-88/U-70).
+  // The shape is the existing "AP:<name>,<text>" row (the same one the boot
+  // window uses), so the OLED's parse, the page and the app are untouched.
+  // Bounded, and it clears itself the moment the join lands, so the normal rows
+  // are the truth again right after.
+  constexpr uint32_t SWITCH_QUIET_MS = 20000;
+  if (switchStartMs_ != 0) {
+    const uint32_t switchElapsed = millis() - switchStartMs_;
+    char joinedNow[33] = "";
+    joinedSsid(joinedNow, sizeof(joinedNow));
+    if (switchElapsed >= SWITCH_QUIET_MS || !hasStoredWifi_ ||
+        storedSsid_[0] == '\0' || strcmp(joinedNow, storedSsid_) == 0) {
+      switchStartMs_ = 0;  // landed, or out of chances: normal rows from here
+    } else {
+      char switching[72];
+      snprintf(switching, sizeof(switching), "AP:%s,switching %lus",
+               storedSsid_, static_cast<unsigned long>(switchElapsed / 1000u));
+      modeManager->setExtraInfo(switching);
+      return;
+    }
+  }
+
   if (WiFi.status() == WL_CONNECTED) {
     int rssi = WiFi.RSSI();
     int pct = map(constrain(rssi, -100, -50), -100, -50, 0, 100);
@@ -2977,6 +3151,16 @@ void WebServerComm::updateExtraInfo() {
     // directed broadcast stays on /status broadcast_ip + the page's Bcast row.
     snprintf(extra, sizeof(extra), "%d,%ddBm,%s,%s", pct, rssi, ipStr,
              WiFi.SSID().c_str());
+  } else if (apRunning_ && bootJoinPending_ && hasStoredWifi_ && bootAutojoin_) {
+    // S-02: still joining the saved router, so do not flash the own hotspot.
+    // The "AP:<name>,<ip>" shape is reused deliberately: it is the shape the
+    // OLED already parses into "WiFi : <name>" / "IP : <ip>", and extraInfo is
+    // OLED-internal - no app, page or /status field reads it - so the
+    // placeholder address cannot leak into anything the owner sees elsewhere.
+    // T4: named router AND how long the join has been trying, so a slow join
+    // and a join that never happens no longer look identical on the panel.
+    snprintf(extra, sizeof(extra), "AP:%s,joining %lus", storedSsid_,
+             static_cast<unsigned long>((millis() - bootJoinStartMs_) / 1000u));
   } else if (apRunning_) {
     // Own-network session: show the broadcast ID + the softAP IP on the
     // OLED so the user knows which network to join (the IP contains a dot,
@@ -3517,6 +3701,8 @@ void WebServerComm::buildStatusJson(char* buf, size_t bufLen) {
   const char* modeName  = modeManager ? modeManager->getModeString() : "N/A";
   bool conn = modeManager ? modeManager->isConnectedNowPublic() : false;
   char statusWord[24] = "Stopped";
+  // Graceful null-guard: if modeManager is unavailable during early boot,
+  // use defaults so snprintf never dereferences a null pointer.
   if (modeManager) modeManager->getStatusWord(statusWord, sizeof(statusWord));
   char ipStr[32] = "";
   int rssi = 0, pct = 0;
@@ -3675,6 +3861,11 @@ snprintf(buf, bufLen,
        "\"ssid\":\"%s\","
        "\"want\":\"%s\","
        "\"ap\":\"%s\","
+       // U-132: the canonical project id. The app groups devices by this key and
+       // never by `ap`/`ssid`/name; static literal from Config.h. Kept BEFORE
+       // `id` so the fw slot's argument neighbour stays boardId/FW_VERSION
+       // (the status-fw gate pins that adjacency as the snprintf-order contract).
+       "\"project\":\"%s\","
        "\"id\":\"%s\","
        "\"fw\":\"%s\","
        "\"networks\":[%s],"
@@ -3683,6 +3874,11 @@ snprintf(buf, bufLen,
        "\"wifi_enabled\":%s,"
        "\"bt_enabled\":%s,"
        "\"boot_autojoin\":%s,"
+       // U-129: which method currently OWNS the link ("both" = both offered,
+       // nobody connected; "bt"/"wifi" = the live method, the sibling parked).
+       // The app's remote screen shows the parked method as waiting for the
+       // disconnect rather than as broken or refused.
+       "\"link_owner\":\"%s\","
        "\"link_cap\":%d,"
        "\"page_on\":%d,"
        "\"event_log_count\":%lu"
@@ -3720,6 +3916,7 @@ snprintf(buf, bufLen,
       ssidOut,
       wantOut,
       apOut,
+      FW_PROJECT,
       boardId,
       FW_VERSION,
       networks,
@@ -3734,11 +3931,25 @@ snprintf(buf, bufLen,
       wifiEnabled_ ? "true" : "false",
       btEnabled_ ? "true" : "false",
       bootAutojoin_ ? "true" : "false",
+      apSuspended_ ? "bt" : (otherLinkParked_ ? "wifi" : "both"),
       linkCapCode(),
       // U-116: is the car's own webpage serving RIGHT NOW? The app's
       // webpage-view toggle reads this after (re)connect and shows the
       // REAL state instead of assuming - a persisted-OFF car answers 0.
-      pageOff_ ? 0 : 1,
+      // U-128 (owner 2026-11-21: "when the wifi is off the webpage should be
+      // default off in the setting menu"). A page nobody can reach is not a
+      // page that is on: the page server lives ON the Wi-Fi transport, so a car
+      // with Wi-Fi OFF answers 0 here even when the persisted page_off flag
+      // says ON. The app's toggle then shows the truth (off) instead of an ON
+      // it could never honour, and it returns to the stored choice by itself
+      // once Wi-Fi comes back.
+      // S-12 (owner 2026-11-23): same reasoning for the BT park. suspendAP()
+      // stops the HTTP server and the WS, so a car whose link is owned by
+      // Bluetooth answers 0 - the page really is off, which is what the owner
+      // asked for and what the app must show instead of an ON it cannot reach.
+      // Read through the same accessor the STATE line uses so the two surfaces
+      // cannot disagree.
+      (pageServerIsOn() && wifiEnabled_) ? 1 : 0,
       // P6: how many events the car's bounded log holds — the app's cue to
       // fetch (P7 reads LOG;GET windows; 0 = nothing stored, say so honestly).
       static_cast<unsigned long>(carLogCount())

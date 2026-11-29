@@ -64,6 +64,12 @@
 #define BOOT_SCAN_HEAP_FLOOR_BYTES 20000ul
 // FIN-40/D1: retry cadence for a softAP() that failed to start (radio busy).
 #define AP_RETRY_INTERVAL_MS 2000ul
+// U-128 (owner 2026-11-21): how often the own-AP netif is compared with
+// `apRunning_`. A beacon that died WITHOUT going through stop() or a rejoin
+// step (channel follow, coexistence arbitration, an AP_STA<->AP switch) leaves
+// the flag true, so the AP_RETRY_INTERVAL_MS path never runs and the hotspot is
+// dead for the rest of the uptime — "works until the car is restarted".
+#define AP_HEALTH_INTERVAL_MS 3000ul
 // U-111: how long the radio stays at the low boot-window power (see
 // startOwnAP()) before handle() restores a normal level once.
 #define WIFI_BOOT_SETTLE_MS 15000ul
@@ -206,7 +212,39 @@
 // (the owner's multi-connect soak) is owed and may move it — the point of the
 // rule is that the refusal EXISTS and is honest, not that this exact number is
 // final. The `link-admission` gate rule pins floor > STATUS_HEAP_FLOOR_BYTES.
+// MEASURED (E1 waterfall, 2026-10-15 — do not re-derive these by intuition):
+//   - the cold-boot heap AFTER the classic-BT stack is up: ~23.2 kB
+//   - the field heap with BOTH links up: 13-18 kB, and the documented reset
+//     zone is below ~14 kB (owner: "resets again and again whenever i try to
+//     connect the wifi from the app").
+// So these floors are NOT what stops both links coming up: at boot the second
+// link is admitted while the heap is still ~100 kB (Bluetooth has not
+// allocated yet), and both links then RUN at 13-23 kB. What the floors stop is
+// RE-RAISING a link into the 13-23 kB band, where a radio start / driver
+// restart / softAP bring-up cannot fit. Lowering them to "make multi-connect
+// work" re-opens exactly the reset loop above, because multi-connect already
+// works — the app is only refused a RAISE it would not survive (and the app
+// gates that refusal on "one link is live", see linkCapacity.test.ts).
 #define LINK_ADMISSION_FLOOR_BYTES 32000ul
+// U-129 (owner 2026-11-21 — "at first boot show both networks open… when one
+// gets connected turn off the other method… both open up once the car is
+// disconnected"): ONE LIVE LINK AT A TIME.
+//
+// Both radios are OFFERED at boot and again after every disconnect, so whichever
+// method the owner prefers is always available. The moment a client attaches to
+// one, the sketch parks the other (see suspendAP() / BluetoothComm::stop()) and
+// re-opens it after `LINK_OWNER_HOLD_MS` of silence. Nothing ever runs with two
+// SERVING links, so the measured both-links floor (21.7 kB free / 10.2 kB
+// largest block, TRACKS/DEVICE-TESTS.md) is no longer a running state:
+//   - Bluetooth live, own AP parked:   ~81 kB free  (boot 181.9 - BT 100.4)
+//   - own AP live, Bluetooth parked:   ~123 kB free (boot 181.9 - AP 58.3)
+// Both are above every floor in this file by a wide margin.
+//
+// The hold is what keeps the re-open from flapping: a phone that drops its link
+// for a second (screen off, Wi-Fi roaming) must not cause the other radio to be
+// torn down and re-raised around it. It is short enough that a deliberate
+// disconnect feels immediate.
+#define LINK_OWNER_HOLD_MS 4000ul
 // U-121 Phase E (owner 2026-10-23 — "the heap drops from 109 KB to 15 KB if
 // the Bluetooth is turned on and the WiFi drop after that and the car
 // freezes"): the STA RETRY loop is the churn that eats the last kilobytes.
@@ -350,7 +388,18 @@ public:
   // unchanged (it lives with its members below); only the ACCESS moved — a
   // private accessor cannot answer a wire query. Same-commit app consumer:
   // pageToggle.test.ts (genumsolutions-app).
-  bool pageServerIsOn() const { return !pageOff_; }
+  // S-12 (owner bench report 2026-11-23: "when bluetooth is connected the
+  // webpage should be off by default"): the BT park is part of the serve
+  // truth. suspendAP() stops the HTTP server and the WS with the beacon, so
+  // while apSuspended_ is set NOTHING answers :80/:81 anywhere - and both
+  // published answers (STATE `;PAGE=` and /status `page_on`) read this one
+  // accessor, so they cannot disagree about a page that is not serving. The
+  // owner's setting is untouched: pageOff_ still holds their choice and the
+  // page comes back on its own when the BT client disconnects and resumeAP()
+  // re-begins the server. This is a report of the park, not a rewrite of it,
+  // so it needs no gate change - `page-always-on` pins the Wi-Fi-ON serve path,
+  // which the park never touches.
+  bool pageServerIsOn() const { return !pageOff_ && !apSuspended_; }
   // P4 (2026-10-17): link admission — may a SECOND transport be raised right
   // now? Called by the sketch's transport-power loop ONLY when one link is
   // already up (the FIRST link is never gated). Returns false and latches the
@@ -366,6 +415,28 @@ public:
   // Clear the latched refusal once both links are actually up (or the owner
   // turned a transport off) — a stale refusal must not outlive its cause.
   void clearLinkCapRefusal() { linkCapRefused_ = false; }
+
+  // ---- U-129: exclusive link ownership (owner 2026-11-21) ----
+  // Is the own AP parked right now because Bluetooth owns the link? While true,
+  // the beacon is deliberately down (the Wi-Fi TRANSPORT is still enabled — the
+  // owner's setting never changed) and handle() must not re-create it.
+  bool apSuspended() const { return apSuspended_; }
+  // Park the own AP + page server so Bluetooth has the heap to itself. NOT a
+  // transport stop: no setting is persisted, the persisted page_off choice is
+  // untouched, and resumeAP() brings the same beacon back. Does nothing if the
+  // AP is already parked.
+  void suspendAP();
+  // Undo suspendAP(): clear the park and let the ONE existing AP bring-up path
+  // (handle()'s FIN-40/D1 retry -> startOwnAP()) re-create the beacon this pass.
+  void resumeAP();
+  // Driver FACTS the sketch's arbitration reads: live stations on the own AP,
+  // and whether the beacon netif currently has an address at all.
+  uint8_t apStationCount();
+  bool apIsUp();
+  // The sketch's arbitration tells this module whether the SIBLING link (BT) is
+  // parked, so linkCapCode() can report the honest "no second link right now"
+  // verdict the app's multi-connect gate already consumes.
+  void setOtherLinkParked(bool parked) { otherLinkParked_ = parked; }
   // T-48 (round-5): saved-router registry commands — ROUTERS;LIST /
   // ROUTERS;ADD;<ssid>;<pass> / ROUTERS;USE;<ssid> / ROUTERS;DEL;<ssid>.
   // True when the line was a ROUTERS command (consumed). USE stores the pair
@@ -905,6 +976,13 @@ private:
   // `apRunning_` = the softAP interface is up (the CLAIM, forced false in a few
   // places by FIN-40/D1). The old park flag that lived beside it was removed.
   bool apRunning_;
+  // U-129: the own AP is PARKED by the exclusive-link arbitration (Bluetooth
+  // owns the link). Distinct from !apRunning_ ("not up yet / failed"): the
+  // handle() retry ignores a suspended AP by design.
+  bool apSuspended_ = false;
+  // U-129: the OTHER transport (Bluetooth) is parked by the same arbitration.
+  // Only linkCapCode() reads it.
+  bool otherLinkParked_ = false;
   // U-111: true while the AP radio is still on the low boot-window power
   // (startOwnAP() sets it; handle() raises to full power once, after the settle
   // window — re-armed by every bring-up so a late softAP() also ends at full
@@ -915,6 +993,18 @@ private:
 
   // ---- WiFi provisioning state ----
   bool hasStoredWifi_;
+  // S-02: true until the boot-time station join has either landed or run out of
+  // its quiet window. While true the OLED names the saved router instead of
+  // painting the car's own hotspot and then flipping. See updateExtraInfo().
+  bool bootJoinPending_ = false;
+  uint32_t bootJoinStartMs_ = 0;  // lazily stamped on the first updateExtraInfo()
+  // U-133 (owner 2026-11-24: "show the network switch timing on the car OLED"):
+  // a router SWITCH (not just the boot join) now gets the same honest window.
+  // Stamped by updateExtraInfo() the first time it sees hasStoredWifi_ and a
+  // joined SSID that does not match storedSsid_; cleared when the join lands, the
+  // window runs out, or Wi-Fi is stopped. Reuses the boot row's existing shape,
+  // so nothing downstream (page, app, storyboard) changes.
+  uint32_t switchStartMs_ = 0;
   char storedSsid_[33];   // WiFi SSID max = 32 bytes + NUL
   char storedPass_[65];   // WiFi WPA2 password max = 64 bytes + NUL
   // T-48: saved-router registry (the car is the source of truth; passwords stay

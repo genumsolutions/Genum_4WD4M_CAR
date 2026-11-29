@@ -1,25 +1,49 @@
 name: Arduino CI — Genum_4WD4M_CAR
 
-# Compile-gate the 4WD4M car firmware. This job does NOT touch any device:
-# it proves the sketch still compiles for the exact fqbn the owner flashes
-# (`esp32:esp32:esp32:PartitionScheme=huge_app` — README: Huge APP **REQUIRED**,
-# Arduino core 3.3.12) and reports the flash/SRAM deltas so the round-13 matrix
-# rows (R-20/R-20b, T-71a) that currently read "compile figures PENDING" get
-# real numbers.
+# CI runs on hosted Ubuntu 24.04. The pin is deliberate: ubuntu-latest rolled
+# to 26.04, where arduino/compile-sketches@v1 fails in actions/setup-python
+# ("The version '3.12.4' ... was not found") before the sketch is compiled.
+# 24.04 ships that Python and still builds the ESP32 4.0.0 core.
 #
-# Pass = compile succeeds + flash within Huge APP budget. Fail = sketch no
-# longer builds → push/PR blocked until fixed.
-#
-# NOTE: `Config.h` pulls `secrets.h` behind `__has_include("secrets.h")` — a
-# per-device gitignored file. arduino-ci makes the sketch compile with NO
-# secrets provisioned (the `#else` branch fills placeholders), so no credential
-# is ever needed in the repo or this workflow.
+# Every job pins `shell: bash` so the steps behave the same if these jobs ever
+# run on a Windows machine.
 
+# RESTORED 2026-11-26: the `on:` and `concurrency:` blocks were dropped by
+# 21207e0 ("ci: run the Arduino checks on hosted Ubuntu 24.04"). Without a
+# trigger GitHub creates a run with ZERO jobs and marks it failed, so every
+# push since then has been red with no compiler output at all. Keep them above
+# `defaults:`.
 on:
   push:
     branches: [main]
+    paths:
+      - '**/*.ino'
+      - '**/*.h'
+      - '**/*.cpp'
+      - '**/*.c'
+      - '**/*.json'
+      - '**/*.md'
+      - 'tools/**'
+      - '.github/workflows/arduino-ci.yml'
+      - 'secrets.h.example'
   pull_request:
+    paths:
+      - '**/*.ino'
+      - '**/*.h'
+      - '**/*.cpp'
+      - '**/*.c'
+      - '**/*.json'
+      - 'tools/**'
+      - '.github/workflows/arduino-ci.yml'
   workflow_dispatch:
+
+concurrency:
+  group: arduino-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   page-js:
@@ -28,10 +52,12 @@ jobs:
     # reply handler against the firmware's real strings, asserting that a
     # refusal is never rendered as a success. Kept separate from `compile` so a
     # page bug and a build break are reported as different failures.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
       - name: The page's JavaScript parses and tells the truth
@@ -48,10 +74,12 @@ jobs:
     # Separate from `compile` so "the transport is half-wired" and "the build
     # broke" are different failures, and so the failure text is about the
     # contract rather than a compiler message about a translation unit.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
       - name: The firmware contract holds
@@ -63,18 +91,25 @@ jobs:
     # its actions/setup-python step cannot find its pinned Python 3.12.4 for
     # 26.04 ("The version '3.12.4' with architecture 'x64' was not found"), so
     # three pushes in a row went red in ~16 s with the sketch never compiled.
-    # 24.04 ships that Python and still runs the ESP32 3.3.12 build; move back
+    # 24.04 ships that Python and still runs the ESP32 4.0.0 build; move back
     # to -latest only once the action's Python pin supports it.
+    #
+    # 2026-11-25: back on hosted Ubuntu (24.04, pinned above). The bench
+    # machine's Windows arduino-cli is no longer required, so the compile gate
+    # works without a self-hosted runner. The ESP32 core is pinned to the same
+    # 4.0.0 the owner flashes, and the fqbn keeps Huge APP.
     runs-on: ubuntu-24.04
-    # The deltas report reads the base branch's sketches-report artifact over the
-    # GitHub API, which needs a token and `actions: read`. On a `push` to main the
-    # action reads the previous report from the same ref and got away without one;
-    # on a `pull_request` it does not, which broke every PR build with
-    # "Unable to access repository data. Please specify the github-token input".
+    env:
+      # The ESP32 core CI builds against. The core-pin check in
+      # tools/check-firmware-contract.mjs reads this block and requires it to
+      # equal $coreV in tools/check-firmware-syntax.ps1; the compile step below
+      # also asserts the runner has exactly this core, so a drifted pin cannot
+      # go green.
+      CI_ESP32_PIN: |
+        - name: esp32:esp32
+          version: 4.0.0
     permissions:
       contents: read
-      actions: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -85,10 +120,14 @@ jobs:
           sketch-paths: |
             - .
           platforms: |
+            # Core 4.x is NOT in Arduino's default package index (it stops at
+            # 2.x/3.x), so a bare `version: 4.0.0` fails the install with
+            # "Platform 'esp32:esp32@4.0.0' not found" before anything compiles.
+            # The Espressif index is where 4.0.0 actually lives.
             - name: esp32:esp32
-              version: 3.3.12
+              source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+              version: 4.0.0
           libraries: |
-            - name: WebSockets
             - name: U8g2
+            - name: WebSockets
           enable-deltas-report: true
-          github-token: ${{ secrets.GITHUB_TOKEN }}
