@@ -136,7 +136,7 @@ $inc += $repo
 $inc += $first + $rest
 $inc = $inc | Select-Object -Unique | ForEach-Object { '"' + ($_ -replace '\\', '/') + '"' }
 
-$rsp = Join-Path $env:TEMP "genum-esp32-syntax-gate.rsp"
+$rsp = Join-Path $env:TEMP ("genum-esp32-syntax-gate-" + [guid]::NewGuid().ToString("N") + ".rsp")
 $flags = @(
   '-fsyntax-only', '-std=gnu++17', '-w',
   '-DARDUINO=10819', '-DARDUINO_ARCH_ESP32', '-DARDUINO_BOARD=ESP32_DEV',
@@ -150,7 +150,7 @@ Set-Content -Path $rsp -Value ($flags -join "`n") -Encoding ascii
 # part of the firmware; leaving it out is what let U-96's broken brownout symbol
 # through this gate twice.
 $sources = Get-ChildItem -Path $repo -Include *.cpp,*.ino -Recurse |
-           Where-Object { $_.FullName -notmatch '\\build' }
+           Where-Object { $_.FullName -notmatch '\\build' -and $_.FullName -notmatch '\\libraries\\' }
 if (-not $sources) { Write-Error "no .cpp/.ino found under $repo"; exit 2 }
 
 # Coverage floor. The U-96 lesson is that a gate which quietly compiles fewer
@@ -205,8 +205,10 @@ foreach ($f in $sources) {
 if ($failed.Count -gt 0) {
   Write-Host ""
   Write-Host "SYNTAX GATE FAILED: $($failed.Count) / $($sources.Count) translation units"
+  Remove-Item -LiteralPath $rsp -Force -ErrorAction SilentlyContinue
   exit 1
 }
+Remove-Item -LiteralPath $rsp -Force -ErrorAction SilentlyContinue
 Write-Host "SYNTAX GATE PASS: $($sources.Count) / $($sources.Count) translation units parse (core $coreV)"
 Write-Host "(F-61: this proves the sources parse. It proves nothing about behaviour.)"
 exit 0

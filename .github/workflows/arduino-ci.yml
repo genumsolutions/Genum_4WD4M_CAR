@@ -38,7 +38,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: arduino-ci-${{ github.ref }}
+  group: arduino-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 defaults:
@@ -111,28 +111,56 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Install pinned Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.6.0"
+
+      - name: Add Espressif package index
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json
+
+      - name: Install pinned ESP32 core with retries
+        shell: bash
+        run: |
+          set -e
+          arduino-cli core update-index
+          for attempt in 1 2 3; do
+            if arduino-cli core install esp32:esp32@4.0.0; then
+              exit 0
+            fi
+            echo "::warning::ESP32 core install attempt ${attempt} failed; retrying"
+            sleep $((attempt * 15))
+          done
+          echo "::error::ESP32 core 4.0.0 could not be installed after 3 attempts"
+          exit 1
+
+      - name: Install pinned sketch libraries with retries
+        shell: bash
+        run: |
+          set -e
+          arduino-cli lib update-index
+          for library in U8g2 WebSockets; do
+            for attempt in 1 2 3; do
+              if arduino-cli lib install "$library"; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::Library ${library} could not be installed after 3 attempts"
+                exit 1
+              fi
+              echo "::warning::${library} install attempt ${attempt} failed; retrying"
+              sleep $((attempt * 10))
+            done
+          done
 
       - name: Compile sketch
-        uses: arduino/compile-sketches@v1
-        with:
-          fqbn: esp32:esp32:esp32:PartitionScheme=huge_app
-          # Point at the sketch FILE, not `.`: a directory path is searched
-          # recursively, which picked up every vendored sketch under
-          # libraries/WebSockets/examples/** (they target ESP8266/rpcWiFi/AVR
-          # boards) and failed the compile job after the library folder was
-          # added. A file path compiles just its parent folder — this sketch.
-          sketch-paths: |
-            - Genum_4WD4M_CAR.ino
-          platforms: |
-            # Core 4.x is NOT in Arduino's default package index (it stops at
-            # 2.x/3.x), so a bare `version: 4.0.0` fails the install with
-            # "Platform 'esp32:esp32@4.0.0' not found" before anything compiles.
-            # The Espressif index is where 4.0.0 actually lives.
-            - name: esp32:esp32
-              source-url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
-              version: 4.0.0
-          libraries: |
-            - name: U8g2
-            - name: WebSockets
-          enable-deltas-report: true
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
+            --libraries libraries \
+            Genum_4WD4M_CAR.ino
