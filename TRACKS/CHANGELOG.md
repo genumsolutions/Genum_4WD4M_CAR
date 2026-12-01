@@ -11,6 +11,18 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
+## 3.0.2 (2026-12-01) — owner-confirmed disconnect and boot-state closeout
+
+- **Explicit app disconnect is immediate.** The app sends `LINK;DROP`/`LINK;DROP;BT|WIFI`
+  before closing a transport. The firmware marks that attachment dead, stops held drive state,
+  and sends one acknowledgement state on the same tick instead of waiting for the BT stall timer.
+- **Exclusive app ownership is enforced.** Switching between Bluetooth and Wi-Fi closes the
+  previous app transport before making the next one active. The app and car now agree on one owner.
+- **Boot network and mode state refresh promptly.** `applyBootState()` restores mode/speed before
+  radio bring-up, and `refreshExtraInfo()` paints the boot network row immediately after
+  `armBootAutoJoin()` so the OLED does not wait for stale residue or a later poll.
+- Not flashed until the owner completes the new physical disconnect/reconnect matrix.
+
 ## 3.0.1 (2026-12-01) — link ownership: honest liveness, immediate reopen, remembered network
 
 - **Bluetooth liveness (the 2026-12-01 bench blocker).** `connected()` proved the link only through

@@ -313,5 +313,14 @@ bool BluetoothComm::connected() {
   return !sppWedged();
 }
 
+void BluetoothComm::markClientDropped() {
+  TRANSPORT_POWER_ENTER_CRITICAL();
+  attached_ = false;
+  txSinceAttach_ = false;
+  lastProgressMs_ = millis();
+  TRANSPORT_POWER_EXIT_CRITICAL();
+  Serial.println("[LINK] Bluetooth app disconnect acknowledged");
+}
+
 // All command parsing lives in ModeManager::handleCommand() (T-1 single
 // command path) — BluetoothComm is a pure transport.

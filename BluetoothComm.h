@@ -24,6 +24,9 @@ public:
   // it back.
   void stop();
   bool restart();
+  // 2026-12-01: user/app deliberately dropped the link. Mark the current
+  // attachment dead immediately instead of waiting for the liveness window.
+  void markClientDropped();
   // U-110: is SPP advertising right now? The .ino's transport-enforcement loop
   // uses this to keep `btUp` honest and to decide whether to retry a refused
   // SerialBT.begin() — `connected()` is false with no client, so it cannot.

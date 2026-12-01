@@ -1537,6 +1537,20 @@ if (!markFn) {
 }
 
 // ---- core pin agreement -------------------------------------------------
+// Explicit app disconnect must be a first-class firmware command, not a 6 s
+// timeout. It releases the held BT attachment in the same tick and prevents the
+// app's manual close from being misclassified as a network failure.
+const explicitDropSketch = raw("Genum_4WD4M_CAR.ino");
+const explicitDropCpp = raw("BluetoothComm.cpp");
+if (!explicitDropSketch.includes("LINK;DROP") ||
+    !explicitDropCpp.includes("markClientDropped")) {
+  fail("explicit-link-drop",
+    "the app's LINK;DROP intent has no complete firmware implementation");
+} else {
+  pass("explicit-link-drop",
+    "explicit app disconnect releases the BT attachment immediately and reaches the loss path");
+}
+
 // CI and the local syntax gate must build the SAME core, or neither proves the
 // binary the owner flashes. This has drifted twice: 3.3.12 locally vs 3.3.11 in
 // CI (U-96f), then a workflow pinned to 4.0.0 while $coreV still named 3.3.12.

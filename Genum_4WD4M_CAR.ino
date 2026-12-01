@@ -247,6 +247,14 @@ void setup() {
   // v2: WIFICFG NO LONGER SWITCHES MODE — the car stays in 4WD4M; the web
   // layer rejoins the new network while every transport stays live.
   modeManager.setSystemCommandHook([](const char* cmd) -> bool {
+    if (strcmp(cmd, "LINK;DROP") == 0 || strcmp(cmd, "LINK;DROP;BT") == 0 ||
+        strcmp(cmd, "LINK;DROP;WIFI") == 0) {
+      btComm.markClientDropped();
+      modeManager.onLinkLost();
+      modeManager.queueReply("LINK;DROPPED");
+      modeManager.sendState();
+      return true;
+    }
     const bool isRouterCmd = webServerComm.handleRouterCommand(cmd);
     const bool isWifiCmd = webServerComm.handleWifiConfigCommand(cmd);
     // U-108 Phase 7: FACTORY;RESET (fresh start) + TIME;<epoch> (the app's clock)
@@ -316,6 +324,7 @@ void setup() {
   // no-ops when nothing is stored or the setting is off, probes the air first
   // when armed, and keeps the own hotspot available if the router is absent.
   if (wifiEnabledAtBoot) webServerComm.armBootAutoJoin();
+  webServerComm.refreshExtraInfo();
   // U-96: motors deferred to end of setup — the H-bridge is the biggest
   // non-comms power load and the car is reachable before it loads.
   delay(500);  // give the supply time to stabilize after WiFi+Bluetooth

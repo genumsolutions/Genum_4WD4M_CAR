@@ -3,7 +3,7 @@
 > Per-project tracking layer. Updated BEFORE and AFTER every session that touches this repo.
 > **Read this file first, then `FAILSAFE.md`. Do not trust a dated paragraph over `Config.h`.**
 
-**Current firmware: `3.0.1`** (`Config.h:FW_VERSION` is the single source of truth).
+**Current firmware: `3.0.2`** (`Config.h:FW_VERSION` is the single source of truth).
 **State: source complete, gates green, NOT device-verified** (F-61 — a green gate is never
 evidence that a car behaves).
 
