@@ -73,3 +73,28 @@ ruling + a ledger note BEFORE the change.
     The gcc call now relaxes EAP to `Continue` locally (restoring `Stop` in `finally`); proven
     both directions: broken `.cpp` + broken `.ino` both named with `1/10`…`2/10` counts, clean
     tree `10/10`.
+
+---
+
+## 2026-12-01 — link ownership review (owner ruling)
+
+Full assessment and evidence: `../../organize/todo/2026-12-01-link-round.md`. These are owner
+rulings, not proposals, and they extend the list above.
+
+16. **Liveness must be provable in both directions.** A socket that is attached but has passed no
+    byte within the stall window reports DOWN. A write-only proof is not acceptable: it is armed by
+    the very success it is meant to measure, so a dead socket that never accepts a byte reports
+    connected for the whole uptime, parks the AP and holds LINKCAP at 0 (2026-12-01 bench).
+17. **One method at a time, both when free.** While the car is free both methods are offered. The
+    moment one is live the other is fully OFF (beacon removed, BT stopped) — not half-parked — and
+    both return on the true loss edge without a hold long enough to read as "stalled".
+18. **A disconnect is visible to both sides.** The car emits a final STATE on the true loss edge,
+    drops held drive state and repaints the OLED in the same tick. The app must not depend on a
+    socket close it may never observe.
+19. **The remembered network survives a flash.** A firmware version change no longer erases the
+    saved routers or the transport settings. Boot joins the last used network when reachable, else
+    the own hotspot, and the OLED names it immediately. A stored "always own hotspot" setting wins.
+20. **Transport toggles are not a user control.** The app no longer offers Wi-Fi/BT on/off (owner
+    ruling 2026-12-01); `WIFICFG;WIFI` / `;BT` remain debug commands only.
+21. **Parity is a gate, not a habit.** The two car trees differ only in the live-mode registry and
+    the drive layer; every shared fix lands in both trees in the same round.

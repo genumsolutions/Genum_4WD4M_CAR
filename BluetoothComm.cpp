@@ -103,10 +103,11 @@ bool BluetoothComm::begin() {
   started_ = success;
   if (started_) {
     lastActivityMs = millis();
-    // U-142: a fresh start is not a fresh attachment — the timeout only arms
-    // after the first successful write of the NEXT client (see sppWedged()).
-    lastTxOkMs_ = millis();
+    // 2026-12-01: a fresh start is not a fresh attachment. The progress window
+    // opens when a client actually appears (see connected()).
+    lastProgressMs_ = millis();
     txSinceAttach_ = false;
+    attached_ = false;
   }
   TRANSPORT_POWER_EXIT_CRITICAL();
 
@@ -203,10 +204,11 @@ bool BluetoothComm::restart() {
     return false;
   }
   lastActivityMs = millis();
-  // U-142: re-init clears the wedge verdict so the next client is measured
+  // 2026-12-01: re-init clears the wedge verdict so the next client is measured
   // from scratch instead of inheriting the stalled session's timestamp.
-  lastTxOkMs_ = millis();
+  lastProgressMs_ = millis();
   txSinceAttach_ = false;
+  attached_ = false;
   return true;
 }
 
@@ -217,7 +219,13 @@ size_t BluetoothComm::available() {
 int BluetoothComm::read() {
   crashRtcMark("bt-read");
   int c = SerialBT.read();
-  if (c >= 0) lastActivityMs = millis();
+  if (c >= 0) {
+    lastActivityMs = millis();
+    // 2026-12-01: a byte FROM the phone is progress too. Before this, only a
+    // successful write counted, so a link the app was actively driving could
+    // still be declared stalled by a write-side hiccup.
+    lastProgressMs_ = millis();
+  }
   return c;
 }
 
@@ -227,6 +235,7 @@ size_t BluetoothComm::readBytes(char* buf, size_t len, unsigned long timeoutMs) 
   size_t n = SerialBT.readBytes(buf, len);
   if (n > 0) {
     lastActivityMs = millis();
+    lastProgressMs_ = millis();  // 2026-12-01: RX is liveness as well as TX
     buf[(n < len) ? n : len - 1] = '\0';
   }
   return n;
@@ -241,10 +250,10 @@ size_t BluetoothComm::write(const char* buf, size_t len) {
   size_t n = SerialBT.write((const uint8_t*)buf, len);
   if (n > 0) {
     lastActivityMs = millis();
-    // U-142: the liveness proof. BluetoothSerial::write() returns 0 when the
-    // SPP channel is really closed even while hasClient() still says attached,
-    // so a byte count here is the only reliable "the link still works" fact.
-    lastTxOkMs_ = millis();
+    // 2026-12-01: one half of the liveness proof. BluetoothSerial::write()
+    // returns 0 when the SPP channel is really closed even while hasClient()
+    // still says attached. The other half is a byte FROM the phone (read()).
+    lastProgressMs_ = millis();
     txSinceAttach_ = true;
   }
   return n;
@@ -259,14 +268,18 @@ void BluetoothComm::flush() {
   SerialBT.flush();
 }
 
-// U-142: has the attached socket stopped accepting bytes?
+// 2026-12-01: has this attachment stopped moving bytes in EITHER direction?
 //
-// Only meaningful once this attachment has actually written something, so a
-// brand-new client is never measured against a stale timestamp. `millis()`
-// subtraction is unsigned, so the rollover at ~49 days is handled by the wrap.
+// The window opens when the client appears, not when the first write succeeds.
+// That distinction is the defect this replaces: `txSinceAttach_` used to gate
+// the whole measurement, so an SPP socket that attached and then accepted
+// nothing was never measured at all and reported connected forever — the AP
+// stayed parked (phone sees the beacon, cannot join) and LINKCAP stayed 0 (the
+// app refuses to reconnect). `millis()` subtraction is unsigned, so the
+// rollover at ~49 days is handled by the wrap.
 bool BluetoothComm::sppWedged() const {
-  return txSinceAttach_ &&
-         (static_cast<unsigned long>(millis() - lastTxOkMs_) > BT_SPP_TX_STALL_MS);
+  return attached_ &&
+         (static_cast<unsigned long>(millis() - lastProgressMs_) > BT_SPP_STALL_MS);
 }
 
 bool BluetoothComm::connected() {
@@ -278,9 +291,24 @@ bool BluetoothComm::connected() {
   // attached AND still accepting bytes; a stalled one is reported down, which
   // lets the AP come back (the park releases after LINK_OWNER_HOLD_MS) and lets
   // the watchdog re-init BT — recovery without a power cycle.
+  // 2026-12-01 (owner bench: "the car shows connected, the app never sees it"):
+  // the TX-progress rule above was itself incomplete — it only armed after a
+  // successful write, so a socket that never accepted a byte reported connected
+  // for the whole uptime. The window now opens at attachment and is fed by a
+  // byte in EITHER direction (read()/readBytes()/write()). A client that moves
+  // nothing for BT_SPP_STALL_MS is DOWN, which releases the AP park and lets the
+  // app reconnect.
   if (!started_ || !SerialBT.hasClient()) {
-    txSinceAttach_ = false;  // the next attachment starts a fresh measurement
+    // The next attachment starts a fresh measurement.
+    attached_ = false;
+    txSinceAttach_ = false;
     return false;
+  }
+  if (!attached_) {
+    // First sighting of THIS client: open the progress window here. A brand-new
+    // client must not be judged against a timestamp from a previous session.
+    attached_ = true;
+    lastProgressMs_ = millis();
   }
   return !sppWedged();
 }

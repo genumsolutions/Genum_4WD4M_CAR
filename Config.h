@@ -20,6 +20,11 @@
 // which made Config.h unreadable and ungreppable. Nothing is lost: the history
 // was extracted verbatim, including two entries that were already truncated
 // mid-sentence in the original.
+// 2026-12-01 (invariant 19): the "first boot after a flash wipes the saved
+// routers" rule described in the notes below is GONE. A flash now keeps the
+// saved routers and transport settings; FACTORY;RESET is the only wipe. The
+// notes are left as history.
+//
 // U-133 (2026-11-24): 1.3.19 -> 1.3.20. Owner asked for a version upgrade with
 // every build so a flash is identifiable from the app and /status. Note the U-98
 // ruling: the FIRST boot after this flash is a version change, so
@@ -35,7 +40,7 @@
 // remembered-router switch is OFF.
 // U-144 (2026-11-27): 1.3.23 -> 1.3.24. Residue cleanup only (stale header/comment
 // text, a duplicated include); no behaviour change.
-#define FW_VERSION "3.0.0"  // see TRACKS/CHANGELOG.md
+#define FW_VERSION "3.0.1"  // see TRACKS/CHANGELOG.md
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
 // devices by this id, never by a name: `FW_NAME`/`BT_SPP_NAME` are free text and
@@ -168,20 +173,27 @@ constexpr uint32_t MOTOR_MIN_DUTY_PERCENT = 25u;
 // per 60 s) after the link has been disconnected longer than this.
 constexpr unsigned long BT_HARD_RESTART_MS = 120000u;
 
-// ===== U-142 · SPP liveness timeout =====
+// ===== 2026-12-01 · SPP liveness window (replaces the U-142 TX-only rule) =====
 // The owner's bench report was "it connects the first cycle / once and then
 // doesn't respond" — the SPP socket stays flagged attached after the phone is
 // gone, so connected() never goes false, the own hotspot stays parked and the
 // hard-restart watchdog above can never fire (it needs the false edge).
 //
-// The liveness proof is TX PROGRESS, not hasClient(): ModeManager broadcasts
-// STATE every STATE_INTERVAL_MS (1.5 s), and BluetoothSerial::write() returns 0
-// when the SPP channel is really closed even though hasClient() still says it
-// is attached. So a genuinely attached-but-wedged link is one that has accepted
-// ZERO bytes for this whole window — 20 consecutive missed STATE frames. A
-// healthy idle car keeps writing STATE on that tick, so this can never fire on
-// an idle-but-live link.
-constexpr unsigned long BT_SPP_TX_STALL_MS = 30000u;
+// The liveness proof is PROGRESS IN EITHER DIRECTION, measured from the moment
+// the client appears: ModeManager broadcasts STATE every STATE_INTERVAL_MS
+// (1.5 s) and BluetoothSerial::write() returns 0 when the SPP channel is really
+// closed even though hasClient() still says it is attached, while any byte the
+// app sends proves the channel alive the other way.
+//
+// The window OPENS AT ATTACHMENT, not at the first successful write. The earlier
+// TX-only rule armed itself on a successful write, so a socket that attached
+// and then accepted nothing was never measured at all and reported connected
+// for the whole uptime — the 2026-12-01 bench: the car showed a live Bluetooth
+// link, the own hotspot was torn down, and the phone could not join it. 6 s is
+// four missed STATE frames: short enough that a dead link releases the AP before
+// the owner reaches for the power switch, long enough that a busy radio cannot
+// trip it.
+constexpr unsigned long BT_SPP_STALL_MS = 6000u;
 
 // ===== P1b/T-7c · power/heap guards (2WD1M car parity) =====
 // Never drive with less free heap than this (emergency motor stop).

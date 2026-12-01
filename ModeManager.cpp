@@ -520,17 +520,15 @@ void ModeManager::sendState() {
   // v2: fan out to EVERY transport in EVERY mode — comm_ is the always-on
   // web transport (WS/HTTP) and auxComm_ is Bluetooth. (Donor mirrored BT
   // only inside SERVER mode; v2 has no mode-gated transport at all.)
-  // U-138: always send STATE so the app/OLED knows connection status change.
-  // Even when disconnected, the app must know the car went offline.
-  if (comm_ && comm_->connected()) {
-    sendStateOn(*comm_);
-  } else if (comm_) {
-    // Car was connected, now disconnected - send state so app knows
-    sendStateOn(*comm_);
-  }
-  if (auxComm_ && auxComm_ != comm_ && auxComm_->connected()) {
-    sendStateOn(*auxComm_);
-  }
+  // 2026-12-01 (invariant 18): attempt BOTH transports unconditionally. The
+  // old shape skipped a transport whose connected() was false and had a dead
+  // `else` branch that sent to the web transport anyway — it read as "the app
+  // was told" while nothing was written. A write to a closed socket costs one
+  // failed call and is the only way a client that has just gone away can still
+  // receive a final frame; the periodic tick only runs while something is live,
+  // so this does not spray writes at an idle car.
+  if (comm_) sendStateOn(*comm_);
+  if (auxComm_ && auxComm_ != comm_) sendStateOn(*auxComm_);
 }
 
 void ModeManager::sendStateOn(CommInterface& comm) {
@@ -748,6 +746,11 @@ void ModeManager::checkFailsafe() {
       // covered by the 2 s failsafe; this is the state/presentation half —
       // drop the holds and repaint idle now, in this tick, from the car's
       // defaults rather than the last throttle the app sent.
+      //
+      // 2026-12-01 (invariant 18): one honest final frame BEFORE the state is
+      // cleared, so a socket that is still half-open learns the car is gone
+      // instead of waiting for a timeout the app may never apply.
+      sendState();
       onLinkLost();
       return;
     }

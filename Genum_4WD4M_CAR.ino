@@ -82,8 +82,8 @@ static void trackLinkEvents(bool btNow, bool webNow) {
   webPrev = webNow;
 }
 // Legacy: `last_transport` / the idle-grace counters were removed with the
-// teardown arbitration they belonged to (U-105). The NVS key is still wiped on
-// a fresh install by wipeRoutersOnFreshFirmware() for residue cleanliness.
+// teardown arbitration they belonged to (U-105). The NVS key is no longer wiped
+// on a fresh install (invariant 19, 2026-12-01); FACTORY;RESET still clears it.
 
 // U-110: bring Bluetooth advertising up and report the TRUTH.
 // Declared here and DEFINED after setup() on purpose: the crash-record gate
@@ -223,13 +223,11 @@ void setup() {
 
   webServerComm.init();
   webServerComm.setModeManager(&modeManager);
-  // U-98 (owner 2026-10-11): a firmware re-install starts with a CLEAN router
-  // surface. Arduino flashing does NOT erase NVS, so saved routers and the
-  // stored/last-good credentials survive every re-flash and the next boot then
-  // re-joins an outside router the owner had deleted. This erases them when the
-  // running firmware differs from the one that last wrote `botcfg/fw_mark`.
-  // Runs BEFORE the loads below so they read the wiped NVS directly.
-  webServerComm.wipeRoutersOnFreshFirmware();
+  // 2026-12-01 (invariant 19): record this firmware's version mark. A re-flash
+  // KEEPS the saved routers and transport settings — the car returns to its last
+  // used network; only FACTORY;RESET clears them. Runs before the loads below so
+  // they read the same NVS this mark was written to.
+  webServerComm.markFirmwareVersion();
   // T-33: load app-provisioned credentials NOW that NVS is live. The
   // WebServerComm GLOBAL constructor runs before the Arduino core's
   // nvs_flash_init(), so reading Preferences there always failed — the car

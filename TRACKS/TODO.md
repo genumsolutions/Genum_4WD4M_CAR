@@ -1,9 +1,27 @@
 # TODO — Genum_4WD4M_CAR
 
+## 2026-12-01 bench round — WIP (3.0.1 source, unflashed)
+
+Owner flashed 3.0.0 on both cars and saw no change; that is correct — since the tree restore the
+only source diff is the `FW_VERSION` string (`git diff 46bfb97..HEAD -- '*.cpp' '*.h' '*.ino'` is
+`Config.h` only). Assessment, evidence and the requirement register:
+`../../organize/todo/2026-12-01-link-round.md`; new invariants 16–21 in `FAILSAFE.md`.
+
+Bench findings this round: (1) the own hotspot is visible but the phone cannot join; (2) over
+Bluetooth the car shows connected while the app never sees a link and controls stay locked;
+(3) neither side notices a disconnect; (4) the two trees must stay one codebase.
+
+Root cause in this tree: `BluetoothComm::connected()` proved liveness only through a successful
+write, so an attached-but-dead socket reported connected forever, parked the AP and pinned LINKCAP
+at 0. **Fixed in source (3.0.1):** the window opens at attachment and is fed by a byte in either
+direction (`BT_SPP_STALL_MS`, 6 s); one final STATE is sent on the loss edge; `LINK_OWNER_HOLD_MS`
+is 250 ms; and `markFirmwareVersion()` no longer erases the saved router on a version change.
+Compiled clean. Status stays `WIP` until flashed and confirmed on the car (F-61).
+
 ## 2026-11-27 U-143 — WIP (not flashed)
 
 Owner audit round, both cars. Findings and evidence live in
-`../todo/2026-11-27-owner-audit.md`. Two defects fixed in this tree (1.3.23):
+`../../organize/todo/2026-11-27-owner-audit.md`. Two defects fixed in this tree (1.3.23):
 
 - **U-143a** `FACTORY;RESET` now resets the live webpage setting (`pageOff_ = false`).
 The wipe removed the NVS key but left the RAM flag, so a muted page stayed muted
@@ -23,7 +41,7 @@ so this stays `WIP`.
 
 ## 2026-11-26 device round — OPEN
 
-First on-car test of 4.0.0. The cross-repo queue is `../todo/2026-11-26-device-test.md`:
+First on-car test of 4.0.0. The cross-repo queue is `../organize/todo/2026-11-26-device-test.md`:
 T3 (disconnect state/OLED — `WIP` in both trees 2026-11-26), T4 (boot to last router), T9 (state
 survives power cycle), T10 (reset also clears the DB — firmware half done with T3), T6 (motor
 lag/jitter), T7 (page D-pad position — code done, unflashed), T5 (port every fix to the 2WD1M

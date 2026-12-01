@@ -40,17 +40,20 @@ public:
   unsigned long getLastActivityMs() const { return lastActivityMs; }
 
 private:
-  // U-142: SPP liveness. `txSinceAttach_` arms the timeout only after this
-  // attachment has successfully pushed at least one byte, so a fresh client is
-  // never judged against a timestamp left over from a previous session.
-  // `sppWedged()` is the whole rule: attached, has written before, and has
-  // accepted nothing for BT_SPP_TX_STALL_MS. See Config.h for why TX progress
-  // and not hasClient() is the honest liveness signal.
+  // 2026-12-01 (owner bench: "the car shows connected but the app never sees
+  // it"): liveness is PROGRESS IN EITHER DIRECTION, measured from the moment
+  // this attachment appeared. `txSinceAttach_` only records whether the link
+  // has ever carried a byte; it no longer gates the timeout — gating on it was
+  // the defect, because a socket that never accepted a byte was never measured
+  // and reported connected for the whole uptime.
+  // `sppWedged()` is the whole rule: attached, and no byte in or out for
+  // BT_SPP_STALL_MS. See Config.h.
   bool sppWedged() const;
 
   BluetoothSerial SerialBT;
   bool started_ = false;
   unsigned long lastActivityMs = 0;
+  bool attached_ = false;
   bool txSinceAttach_ = false;
-  unsigned long lastTxOkMs_ = 0;
+  unsigned long lastProgressMs_ = 0;
 };

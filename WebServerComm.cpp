@@ -511,12 +511,13 @@ void WebServerComm::loadStoredWifi() {
   // on both transports at once (owner: *"for the first flash please allow both
   // to connect by opening both methods"*). The old parallel (allow_parallel)
   // and power-save (ap_psave) keys are gone; leftover values are wiped by
-  // wipeRoutersOnFreshFirmware() (residue cleanup).
+  // markFirmwareVersion() (version mark only; no wipe since 2026-12-01).
   //
   // Q1: boot auto-join defaults OFF. The app's remembered-router switch opts
   // in with WIFICFG;AUTOJOIN;ON; STATE ;AUTOJOIN= and /status boot_autojoin
-  // report the persisted choice. wipeRoutersOnFreshFirmware() clears that
-  // choice on a new firmware version, so a re-flash boots AP-only.
+  // report the persisted choice. Since 2026-12-01 (invariant 19) a new firmware
+  // version KEEPS that choice and the saved router, so a re-flash returns to the
+  // last used network instead of booting AP-only.
   wifiEnabled_ = prefs.getBool("t_wifi", DEFAULT_WIFI_ENABLED);
   btEnabled_ = prefs.getBool("t_bt", DEFAULT_BT_ENABLED);
   // T4 (2026-11-26 device round): boot auto-join now defaults ON. Q1 stopped
@@ -639,23 +640,21 @@ void WebServerComm::serveGhostPage() {
   c.stop();
 }
 
-// U-98 (owner 2026-10-11): *"clear all the other saved router datas and only
-// have its own data each time i flash the car so that i can always test from
-// the start and the car is clean and fresh always."*
+// 2026-12-01 (owner ruling, invariant 19): a firmware version change no longer
+// erases the saved routers, the stored pair or the transport settings.
 //
-// Arduino flashing does NOT erase NVS, so a re-flash keeps every saved router,
-// the stored credentials AND the last-good pair — and the next boot then
-// silently re-joins an outside router the owner had deleted (the session's
-// exact report: *"i deleted the saved router but the car restarted with the old
-// router that i was previously connected"*). "First boot after a flash" is not
-// a power cycle: it is the first boot where the RUNNING firmware differs from
-// the one that last wrote the mark. `botcfg/fw_mark` stores the FW_VERSION; a
-// mismatch (absent on a virgin board too) means a fresh install, so every
-// router-related key is erased and the new mark written. Power cycles with the
-// SAME firmware keep the saved routers (U-84: they must survive a power cycle)
-// — only a firmware (re-)install resets them. Mode/speed prefs share the
-// namespace but are deliberately NOT touched: this is the router surface only.
-bool WebServerComm::wipeRoutersOnFreshFirmware() {
+// This was `wipeRoutersOnFreshFirmware()` (U-98, owner 2026-10-11: "clear all
+// the other saved router datas ... each time i flash the car"). That rule was
+// sound for a bench that wanted a clean slate per flash, but it turned every
+// version bump into a factory reset: the 3.0.0 label bump wiped this car's
+// router on 2026-12-01, the car booted AP-only, and the owner's "return to the
+// last used network" rule could not hold. FACTORY;RESET is now the ONLY thing
+// that clears stored networks; a flash keeps them.
+//
+// The `botcfg/fw_mark` write stays — it is how the boot log and /status know
+// this firmware has run before. Returns true only when it wrote a new mark
+// (first run of this version); it never erases anything.
+bool WebServerComm::markFirmwareVersion() {
   Preferences prefs;
   prefs.begin("botcfg", true);
   char mark[16] = "";
@@ -665,32 +664,10 @@ bool WebServerComm::wipeRoutersOnFreshFirmware() {
 
   Preferences w;
   w.begin("botcfg", false);
-  static const char* sKeys[] = { "rnet0s", "rnet1s", "rnet2s", "rnet3s", "rnet4s", "rnet5s" };
-  static const char* pKeys[] = { "rnet0p", "rnet1p", "rnet2p", "rnet3p", "rnet4p", "rnet5p" };
-  for (int i = 0; i < MAX_SAVED_ROUTERS; ++i) {
-    w.remove(sKeys[i]);
-    w.remove(pKeys[i]);
-  }
-  w.remove("wifi_ssid");
-  w.remove("wifi_pass");
-  w.remove("last_ok_ssid");
-  w.remove("last_ok_pass");
-  w.remove("last_transport");
-  // U-105: a fresh install returns transport config to its clean defaults
-  // (Wi-Fi ON, Bluetooth ON, boot auto-join ON since T4). A re-flash still
-  // starts AP-only, because this wipe removes the stored router credentials
-  // below — armBootAutoJoin() then has no target. The retired switches are
-  // erased too: `ap_psave` / `allow_parallel` from U-100 (and any partial
-  // write of the new keys), so no residue from an older firmware can survive.
-  w.remove("t_wifi");
-  w.remove("t_bt");
-  w.remove("boot_autojoin");
-  w.remove("ap_psave");
-  w.remove("allow_parallel");
   w.putString("fw_mark", FW_VERSION);
   w.end();
-  Serial.printf("[FIRST-BOOT] firmware %s is a fresh install - saved "
-                "router/config NVS erased for a clean test state\n", FW_VERSION);
+  Serial.printf("[FIRST-BOOT] firmware %s first run - saved routers kept "
+                "(invariant 19; FACTORY;RESET is the only wipe)\n", FW_VERSION);
   return true;
 }
 

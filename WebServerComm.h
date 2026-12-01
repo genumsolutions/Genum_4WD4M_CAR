@@ -242,9 +242,14 @@
 //
 // The hold is what keeps the re-open from flapping: a phone that drops its link
 // for a second (screen off, Wi-Fi roaming) must not cause the other radio to be
-// torn down and re-raised around it. It is short enough that a deliberate
-// disconnect feels immediate.
-#define LINK_OWNER_HOLD_MS 4000ul
+// torn down and re-raised around it.
+//
+// 2026-12-01 (owner ruling, invariant 17): the old 4000 ms hold read as "the car
+// is stalled" after a deliberate disconnect — the other method stayed off for
+// four seconds after the owner had already left. The owner's rule is "both open
+// the moment the car is free", so the hold is now a same-tick debounce only: it
+// absorbs loop churn, not a human-visible pause.
+#define LINK_OWNER_HOLD_MS 250ul
 // U-121 Phase E (owner 2026-10-23 — "the heap drops from 109 KB to 15 KB if
 // the Bluetooth is turned on and the WiFi drop after that and the car
 // freezes"): the STA RETRY loop is the churn that eats the last kilobytes.
@@ -457,7 +462,7 @@ public:
   // board, different on a re-install) erases every router-related key and
   // writes the new mark. Power cycles with the SAME firmware keep the saved
   // routers (U-84). Call in setup() BEFORE loadStoredWifi()/loadSavedRouters().
-  bool wipeRoutersOnFreshFirmware();
+  bool markFirmwareVersion();
   // T-49: broadcast the registry names-only. SPP line: "NETW;<s1>;<s2>;…"
   // (fed into the remote's saved-networks menu). WS JSON: networks:[...].
   void buildNetworksLine(char* buf, size_t bufLen);
