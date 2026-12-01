@@ -40,7 +40,7 @@
 // remembered-router switch is OFF.
 // U-144 (2026-11-27): 1.3.23 -> 1.3.24. Residue cleanup only (stale header/comment
 // text, a duplicated include); no behaviour change.
-#define FW_VERSION "3.0.3"  // see TRACKS/CHANGELOG.md
+#define FW_VERSION "3.0.4"  // see TRACKS/CHANGELOG.md
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
 // devices by this id, never by a name: `FW_NAME`/`BT_SPP_NAME` are free text and

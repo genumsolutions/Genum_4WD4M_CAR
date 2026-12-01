@@ -434,6 +434,9 @@ public:
   // Undo suspendAP(): clear the park and let the ONE existing AP bring-up path
   // (handle()'s FIN-40/D1 retry -> startOwnAP()) re-create the beacon this pass.
   void resumeAP();
+  // 3.0.4 boot fallback: re-prove and re-open the own hotspot if the normal
+  // beginAlwaysOn/startOwnAP pass leaves no live AP interface.
+  bool forceApUp();
   // Driver FACTS the sketch's arbitration reads: live stations on the own AP,
   // and whether the beacon netif currently has an address at all.
   uint8_t apStationCount();

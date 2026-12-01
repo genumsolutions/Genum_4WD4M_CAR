@@ -1541,6 +1541,15 @@ if (!markFn) {
 pass("boot-radio-independence",
   "boot diagnostics and independent BT/Wi-Fi bring-up are present");
 
+if (!/forceApUp\s*\(/.test(setupBody) ||
+    !/btComm\.begin\s*\(\)/.test(setupBody)) {
+  fail("boot-radio-fallback",
+    "boot has no final AP/BT fallback re-probe");
+} else {
+  pass("boot-radio-fallback",
+    "boot re-proves the own AP and reattempts Bluetooth");
+}
+
 // Explicit app disconnect must be a first-class firmware command, not a 6 s
 // timeout. It releases the held BT attachment in the same tick and prevents the
 // app's manual close from being misclassified as a network failure.

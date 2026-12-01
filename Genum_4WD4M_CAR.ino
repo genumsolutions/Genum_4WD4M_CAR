@@ -304,6 +304,9 @@ void setup() {
     webServerComm.beginAlwaysOn();
     webUp = true;
     delay(80);  // let supply settle after WiFi AP+STA power spike
+    if (!webServerComm.apIsUp()) {
+      webUp = webServerComm.forceApUp();
+    }
     Serial.printf("[BOOT] Wi-Fi bring-up ap=%d name=%s ip=%s\n",
                   webServerComm.apIsUp() ? 1 : 0,
                   webServerComm.apBroadcastId(),
@@ -317,6 +320,7 @@ void setup() {
     // 3.0.3: boot reachability wins over the old second-link admission gate.
     // The loop remains responsible for heap-safe recovery after bring-up.
     btUp = ensureBtAdvertising();
+    if (!btUp) btUp = btComm.begin();
     Serial.printf("[BOOT] Bluetooth bring-up=%d name=%s\n",
                   btUp ? 1 : 0, BT_SPP_NAME);
   }

@@ -11,6 +11,19 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
+## 3.0.4 (2026-12-02) — boot radio fallback and physical reachability
+
+- **The AP is re-proved before boot completes.** If normal `beginAlwaysOn()` leaves the
+  softAP interface down, `forceApUp()` resets the park state, calls the real AP bring-up,
+  and reopens HTTP/WebSocket before boot returns.
+- **Bluetooth is force-retried independently.** A failed first `SerialBT.begin()` now gets
+  one direct `btComm.begin()` fallback instead of treating Wi-Fi as evidence that the BT
+  radio is optional or already admitted.
+- **App speed grid is aligned correctly.** Remote slider display and values now quantize from
+  the 100 floor in 5-unit increments, so 100,105,...,255 are the only values accepted.
+- **Landscape right-side data is contained.** IP, SSID, hotspot, broadcast, heap, connection,
+  and restart fields wrap inside the right pane instead of extending beyond the screen.
+
 ## 3.0.3 (2026-12-01) — both boot radios, honest BT liveness, smaller Arduino builds
 
 - **No boot admission delay.** Wi-Fi and Bluetooth are each attempted independently at boot.

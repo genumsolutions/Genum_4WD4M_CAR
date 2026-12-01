@@ -2463,6 +2463,25 @@ uint8_t WebServerComm::apStationCount() { return WiFi.softAPgetStationNum(); }
 
 bool WebServerComm::apIsUp() { return WiFi.softAPIP() != IPAddress(0, 0, 0, 0); }
 
+bool WebServerComm::forceApUp() {
+  if (!wifiEnabled_) return false;
+  apSuspended_ = false;
+  TRANSPORT_POWER_ENTER_CRITICAL();
+  apRunning_ = false;
+  TRANSPORT_POWER_EXIT_CRITICAL();
+  WiFi.mode(WIFI_AP_STA);
+  startOwnAP();
+  if (!apIsUp()) return false;
+  apRunning_ = true;
+  if (!serverRunning) {
+    server.begin();
+    serverRunning = true;
+  }
+  ws.begin();
+  apName_ = String(WIFI_AP_NAME);
+  return true;
+}
+
 bool WebServerComm::isStaJoined() const { return WiFi.status() == WL_CONNECTED; }
 // U-70: the CURRENT network, as opposed to the stored target.
 //
