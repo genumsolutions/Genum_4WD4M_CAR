@@ -199,12 +199,12 @@
 // REFUSE below a floor; a LINK never did, so the second transport came up into
 // a starved heap and the run-time starved with it.
 //
-// `admitSecondLink()` is that missing refusal. It gates only the SECOND link —
-// the FIRST is never gated, because a car with no way in is worse than a car
-// with one. When the second link is refused the incumbent link is left
-// untouched and the refusal is REPORTED (`;LINKCAP=0` on the STATE line,
-// `"link_cap":0` in /status) so the app can say "multi-connect is not possible
-// right now" instead of drawing a second link that is not there.
+// `admitSecondLink()` remains a heap-safety guard for concurrent/racing raises.
+// U-129 makes the normal app flow exclusive: the app closes the incumbent
+// transport before dialing the alternate method. LINKCAP reports current
+// simultaneous-link capacity; under exclusive ownership it may be 0 because
+// the sibling radio is deliberately parked. The app must not treat that live
+// value as a permanent ban on switching methods.
 //
 // The floor sits ABOVE the 20000 B status floor (a second link costs more than
 // the status path) and BELOW the 65536 B scan floor (a scan is a one-shot
@@ -217,14 +217,9 @@
 //   - the field heap with BOTH links up: 13-18 kB, and the documented reset
 //     zone is below ~14 kB (owner: "resets again and again whenever i try to
 //     connect the wifi from the app").
-// So these floors are NOT what stops both links coming up: at boot the second
-// link is admitted while the heap is still ~100 kB (Bluetooth has not
-// allocated yet), and both links then RUN at 13-23 kB. What the floors stop is
-// RE-RAISING a link into the 13-23 kB band, where a radio start / driver
-// restart / softAP bring-up cannot fit. Lowering them to "make multi-connect
-// work" re-opens exactly the reset loop above, because multi-connect already
-// works — the app is only refused a RAISE it would not survive (and the app
-// gates that refusal on "one link is live", see linkCapacity.test.ts).
+// Under U-129 the app releases the incumbent before starting the target radio;
+// this floor protects against accidental or racing concurrent raises and a
+// target radio start that cannot fit. Lowering it does not fix a handoff.
 #define LINK_ADMISSION_FLOOR_BYTES 32000ul
 // U-129 (owner 2026-11-21 — "at first boot show both networks open… when one
 // gets connected turn off the other method… both open up once the car is
@@ -405,17 +400,17 @@ public:
   // so it needs no gate change - `page-always-on` pins the Wi-Fi-ON serve path,
   // which the park never touches.
   bool pageServerIsOn() const { return !pageOff_ && !apSuspended_; }
-  // P4 (2026-10-17): link admission — may a SECOND transport be raised right
-  // now? Called by the sketch's transport-power loop ONLY when one link is
-  // already up (the FIRST link is never gated). Returns false and latches the
-  // refusal when the free heap cannot carry a second link; the incumbent link
-  // is left up. The verdict is reported via linkCapCode().
+  // P4 (2026-10-17): heap guard for an accidental/concurrent second transport.
+  // The normal U-129 app flow closes the incumbent before raising the target.
+  // Returns false and latches the refusal when the heap cannot carry both.
+  // The verdict is reported via linkCapCode().
   bool admitSecondLink();
-  // The LINKCAP report: 1 = enough heap is currently available for another
-  // link; 0 = the car refused it or live heap is below the admission floor.
-  // Only meaningful while BOTH transports are enabled — with one off there is
-  // no second link to deny, so the honest answer is 1. Absent on pre-1.3.13
-  // firmware: the app must read ABSENCE as "capable" (P5/F-88), not as a denial.
+  // The LINKCAP report: 1 = simultaneous-link capacity is available;
+  // 0 = refused/low heap or the sibling radio is parked by exclusive ownership.
+  // It is diagnostic; do not use it to disable a method switch in the app.
+  // With one transport off there is no concurrent link to admit, so the answer
+  // is 1. Older firmware may omit the field; the app treats absence as unknown
+  // and never uses it to disable a method switch.
   int linkCapCode() const;
   // Clear the latched refusal once both links are actually up (or the owner
   // turned a transport off) — a stale refusal must not outlive its cause.
@@ -442,8 +437,8 @@ public:
   uint8_t apStationCount();
   bool apIsUp();
   // The sketch's arbitration tells this module whether the SIBLING link (BT) is
-  // parked, so linkCapCode() can report the honest "no second link right now"
-  // verdict the app's multi-connect gate already consumes.
+  // parked, so linkCapCode() can report current simultaneous-link capacity.
+  // This is diagnostic; the app closes the incumbent before method switches.
   void setOtherLinkParked(bool parked) { otherLinkParked_ = parked; }
   // T-48 (round-5): saved-router registry commands — ROUTERS;LIST /
   // ROUTERS;ADD;<ssid>;<pass> / ROUTERS;USE;<ssid> / ROUTERS;DEL;<ssid>.

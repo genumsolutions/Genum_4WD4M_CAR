@@ -2399,20 +2399,20 @@ bool WebServerComm::admitSecondLink() {
   return true;
 }
 
-// P4: the LINKCAP report. 1 = enough heap is currently available for a second
-// link; 0 = the car refused it or the live heap is below its admission floor.
+// P4: LINKCAP reports current simultaneous-link capacity. 1 means a concurrent
+// second link is available; 0 means it was refused, heap is below the floor, or
+// exclusive ownership has parked the sibling radio.
 // Checking live heap matters after boot too: the measured classic-BT stack can
 // leave only ~21.7 kB even though both transport servers started successfully.
 // Only meaningful with BOTH transports enabled — with one off there is no
 // second link to deny, so the honest answer is 1. Absent on pre-1.3.13
-// firmware, and the app reads absence as "capable" (F-88).
+// firmware; the app treats an absent value as unknown and does not gate switches.
 int WebServerComm::linkCapCode() const {
   if (!(wifiEnabled_ && btEnabled_)) return 1;
   if (linkCapRefused_) return 0;
-  // U-129: under exclusive ownership a parked sibling is a DECIDED "no second
-  // link right now" — the honest answer even though the heap is healthy. The
-  // app already consumes this as the multi-connect gate (linkCapacity.test.ts),
-  // so it states the truth instead of offering a link the car will park again.
+  // U-129: under exclusive ownership a parked sibling is a DECIDED "no
+  // simultaneous link right now", even when the heap is healthy. This is
+  // diagnostic only: the app releases the incumbent before switching methods.
   if (apSuspended_ || otherLinkParked_) return 0;
   return ESP.getFreeHeap() >= LINK_ADMISSION_FLOOR_BYTES ? 1 : 0;
 }

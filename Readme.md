@@ -109,7 +109,8 @@ gitignored, never committed; the sketch compiles without it).
   boot_autojoin` stay honest (console opt-in keeps the probe-first rejoin).
   `check-webpage-js.mjs` pins the new default. Q2/Q3 (telemetry-first drop ·
   both-links fan-out) are app-side pins, no firmware byte. **UNFLASHED (F-61)**
-  — owner flash target; device rows Q1-1/Q1-2.
+  — owner flash target; device rows Q1-1/Q1-2. U-129 later supersedes the
+  simultaneous-link behavior: one transport owns the car at a time.
 - **1.3.14 (2026-10-20, U-117/U-118)** — the page-server state rides the STATE
   line (`;PAGE=ON|OFF` + public `pageServerIsOn()`), contract rule `page-state`.
   See `TRACKS/CHANGELOG.md`. **UNFLASHED (F-61)**.
@@ -130,7 +131,9 @@ gitignored, never committed; the sketch compiles without it).
   and a refused Wi-Fi raise reverts it so the loop retries once the heap recovers.
   New `link-admission` rule + mutants M110-M116; mutate-gates **110/110**.
   Failsafe **F-87** (an unreservable resource must be refused, not attempted).
-  The app half is P5 (F-88: an ABSENT `link_cap` means CAPABLE, never denied).
+  U-129 later made normal operation exclusive: the app closes the incumbent
+  before switching methods. `LINKCAP=0` can mean the sibling radio is parked;
+  it is diagnostic and must not disable the alternate method.
   UNFLASHED (F-61) — owner flash target; 1.3.11 remains the last build on the car.
 - **1.3.12 (2026-10-16, U-115 + the P6/P7 gate rules)** — **the boot auto-join
   probes the air first**, so an absent router no longer holds the own hotspot on a
