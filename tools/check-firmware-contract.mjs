@@ -1098,8 +1098,8 @@ const statusFloor = Number(wsh.match(/#define\s+STATUS_HEAP_FLOOR_BYTES\s+(\d+)u
 const admitBody = body(wscCode, "bool WebServerComm::admitSecondLink") ?? "";
 const capBody = body(wscCode, "int WebServerComm::linkCapCode") ?? "";
 const linkBranch = dualOn ?? "";
-const btAdmitAt = linkBranch.indexOf("if (shouldStartBt && webWasUp)");
-const webAdmitAt = linkBranch.indexOf("if (shouldStartWeb && btUp)");
+const btAdmitAt = linkBranch.indexOf("if (shouldStartBt && wifiClientLive)");
+const webAdmitAt = linkBranch.indexOf("if (shouldStartWeb && btClientLive)");
 const btAdmit = btAdmitAt >= 0 ? braced(linkBranch, btAdmitAt) : null;
 const webAdmit = webAdmitAt >= 0 ? braced(linkBranch, webAdmitAt) : null;
 const linkStateLits = stripComments(raw("ModeManager.cpp"));
@@ -1118,9 +1118,9 @@ if (!linkFloor) {
 } else if (!/ESP\s*\.\s*getFreeHeap\(\)\s*>=\s*LINK_ADMISSION_FLOOR_BYTES/.test(capBody)) {
   fail("link-admission", "linkCapCode() does not report the live heap floor - after the BT stack consumes memory, the app could still start a second connection into the reset range");
 } else if (!btAdmit || !/admitSecondLink\s*\(/.test(btAdmit)) {
-  fail("link-admission", "the both-enabled branch does not gate the Bluetooth raise on admitSecondLink() - with Wi-Fi already up the second link is raised unconditionally again (the freeze, item 6)");
+  fail("link-admission", "the both-enabled branch does not gate Bluetooth on a live Wi-Fi client - an idle web server must not block reconnect");
 } else if (!webAdmit || !/admitSecondLink\s*\(/.test(webAdmit)) {
-  fail("link-admission", "the both-enabled branch does not gate the Wi-Fi raise on admitSecondLink() - with Bluetooth already up the second link is raised unconditionally again (the freeze, item 6)");
+  fail("link-admission", "the both-enabled branch does not gate Wi-Fi on a live Bluetooth client - an idle BT radio must not block reconnect");
 } else if (/\.stop\s*\(/.test(linkBranch)) {
   fail("link-admission", "the both-enabled branch STOPS a transport - a refusal must keep the incumbent link, never tear it down");
 } else if (!/webUp\s*=\s*false/.test(linkBranch)) {
@@ -1130,7 +1130,7 @@ if (!linkFloor) {
 } else if (!stripComments(body(wsc, "void WebServerComm::buildStatusJson") ?? "").includes("link_cap")) {
   fail("link-admission", "/status JSON does not carry link_cap - the web transport cannot learn the car's link verdict");
 } else {
-  pass("link-admission", "the car refuses a SECOND link below LINK_ADMISSION_FLOOR_BYTES, keeps the incumbent, and reports the verdict on the STATE line and in /status");
+  pass("link-admission", "the heap floor gates only a second live client; idle transports can return to standby, and refusal is reported on STATE and /status");
 }
 
 // U-121 Phase E (owner 2026-10-23 — "the heap drops from 109 KB to 15 KB if

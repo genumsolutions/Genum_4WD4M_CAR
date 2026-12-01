@@ -607,11 +607,12 @@ void loop() {
     // Both enabled: start whatever is down, idempotently. The own hotspot is
     // ALWAYS a way in (never parked, U-105) and a stored router is (re)joined
     // per boot_autojoin inside armBootAutoJoin().
-    // P4 (2026-10-17, owner item F): snapshot whether each link is ALREADY up
-    // BEFORE the critical block below marks `webUp` optimistically (it is set
-    // true before beginAlwaysOn() has actually run). "Is this raise the SECOND
-    // link?" must be answered against reality, not against the mark.
-    const bool webWasUp = webUp;
+    // P4: admission is about adding a SECOND LIVE client, not bringing a
+    // parked transport back to standby. The web server remains up between
+    // clients, so webUp alone would incorrectly refuse Bluetooth after a
+    // Wi-Fi disconnect when the free heap is below the multi-link floor.
+    const bool wifiClientLive = webServerComm.hasWsClients();
+    const bool btClientLive = btUp && btComm.connected();
     bool shouldStartBt = false, shouldStartWeb = false;
     {
       TRANSPORT_POWER_ENTER_CRITICAL();
@@ -624,8 +625,8 @@ void loop() {
     // is worse than a car with one), the SECOND one is, because it is the one
     // that starves the run-time. Refusing leaves the incumbent link untouched
     // and latches the verdict for ;LINKCAP= / link_cap.
-    if (shouldStartBt && webWasUp) {
-      // Wi-Fi was already up, so Bluetooth would be the second link.
+    if (shouldStartBt && wifiClientLive) {
+      // A Wi-Fi client is still controlling the car, so Bluetooth is a second link.
       if (!webServerComm.admitSecondLink()) {
         shouldStartBt = false;
         Serial.println("[LINKCAP] Bluetooth held back - second link refused (heap)");
@@ -636,10 +637,8 @@ void loop() {
       btUp = ensureBtAdvertising();
       if (btUp) Serial.println("[POWER] Bluetooth advertising (both transports on)");
     }
-    if (shouldStartWeb && btUp) {
-      // Bluetooth is up (raised this pass or already was), so Wi-Fi would be
-      // the SECOND link. If BT never came up, Wi-Fi IS the first link and must
-      // never be refused.
+    if (shouldStartWeb && btClientLive) {
+      // A Bluetooth client is still controlling the car, so Wi-Fi is a second link.
       if (!webServerComm.admitSecondLink()) {
         shouldStartWeb = false;
         // The optimistic `webUp = true` above is a lie now: put it back, or the

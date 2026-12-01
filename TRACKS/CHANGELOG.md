@@ -11,6 +11,18 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
+## 3.0.6 — reconnect admission parity
+
+- **Repeat-connect gate corrected to match 2WD1M.** The running web server is not
+  an active Wi-Fi owner after its clients disconnect. The heap admission floor now
+  gates only when a live WebSocket or SPP client would make the next connection a
+  true second link; an idle parked method can return to standby.
+- Firmware marker is 3.0.6. Contract and syntax gates pass; Arduino CLI build
+  passed on core 4.0.0 / Huge APP (**1,899,862 B flash / 81,416 B RAM**).
+  `--warnings all` still reports existing warnings (missing local `secrets.h`,
+  LEDC deprecation, and unrelated formatting/order warnings). Flash and physical
+  handoff acceptance remain outstanding.
+
 ## 3.0.4 (2026-12-02) — boot radio fallback and physical reachability
 
 - **The AP is re-proved before boot completes.** If normal `beginAlwaysOn()` leaves the
