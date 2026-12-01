@@ -135,4 +135,4 @@ jobs:
           libraries: |
             - name: U8g2
             - name: WebSockets
-          enable-deltas-report: false
+          enable-deltas-report: true

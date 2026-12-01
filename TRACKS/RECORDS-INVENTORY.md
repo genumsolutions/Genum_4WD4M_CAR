@@ -38,7 +38,8 @@ factory-reset that clears the whole namespace.
 | `allow_parallel` | legacy parallel residue | **wipe (already purged on reflash)** |
 
 Existing reset machinery to extend (not invent): `CrashLog.cpp` keys + `WebServerComm.cpp`
-`wipeRoutersOnFreshFirmware()` (`fw_mark` migration) + the `prefs.remove(...)` calls at
+`markFirmwareVersion()` (writes `botcfg/fw_mark` only — since 2026-12-01 a firmware-version change
+no longer erases anything, invariant 19) + the `prefs.remove(...)` calls at
 `WebServerComm.cpp:102-109 / 276-277 / 316-333 / 536-539 / 680-681 / 704-712`.
 
 ## 2. App local storage — AsyncStorage
@@ -107,8 +108,10 @@ retention policy ship as a new additive migration (no table dropped/renamed) in 
       over every live transport, wipes ALL car-related AsyncStorage keys, resets hub state.
       Remote screen gets a red "Reset car data" button with destructive confirmation.
       Gates: `tsc` 0 · vitest **688/688** · prettier clean. JS-only OTA (3.2.7/60).
-- [ ] **DB — Phase 7c PENDING.** Additive migration
-      `20261013120000_phase7c_fresh_start_cleanup.sql` (delete this car `1FB608` +
-      owner's car-related rows + retention functions). Owner runs in Supabase SQL Editor
-      after replacing the `owner_user_id` placeholder.
+- [x] **DB — Phase 7c, superseded 2026-12-01.** The original per-car script
+      `20261013120000_phase7c_fresh_start_cleanup.sql` (board `1FB608` + one owner) is kept for
+      history only. The current reset is `20261201000000_fresh_start_all_car_data.sql`: it clears
+      **every** user's car data (telemetry, link sessions, car profiles, crash reports, app logs,
+      user↔device links, relay tokens, device rows, robot settings) and keeps `auth.users`,
+      `profiles`, `device_models` and the mode registry. Run it in the Supabase SQL Editor.
 
