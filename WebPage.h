@@ -106,12 +106,14 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
         .top-selects{margin:4px 0 2px}
         select{height:38px;font-size:13px;padding:0 8px;font-weight:600}
         .stage{flex-direction:row;align-items:stretch;gap:8px;min-height:0;overflow:hidden}
-        .side{flex:0 0 clamp(84px,24vw,170px);flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:5px;font-size:11px;color:#aab;border-bottom:none;padding:0;min-width:0;font-weight:500}
+        .frame{height:100vh;height:100dvh}
+        .stage{height:calc(100dvh - 96px)}
+        .side{flex:0 0 clamp(110px,27vw,210px);flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:3px;font-size:10px;color:#aab;border-bottom:none;padding:0 2px;min-width:0;max-width:210px;overflow:hidden;font-weight:500}
         /* U-142: a long SSID / IP / REPLY= used to grow past this column instead
            of ellipsising, because a flex item defaults to min-width:auto. Clip
            and ellipsise so every value stays inside the pane. */
-        .side span{display:flex;justify-content:space-between;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-        .side b{color:#fff;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+        .side span{display:block;line-height:1.18;min-width:0;max-width:100%;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
+        .side b{display:inline;color:#fff;font-weight:600;max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}
         .controls{justify-content:center;align-items:center;padding:2px 0}
         .row{flex:1;width:100%;margin:2px 0;align-items:stretch}
         .speed-row{flex:0 0 auto;margin:4px 0 2px}
@@ -423,7 +425,8 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if(isNaN(v)) return;
       if(v < 100) v = 100;
       if(v > 255) v = 255;
-      v = Math.round(v / 5) * 5;
+      v = 100 + Math.round((v - 100) / 5) * 5;
+      if(v > 255) v = 255;
       var s = document.getElementById('s');
       var speedEl = document.getElementById('speed');
       if(speedEl) speedEl.innerText = v;

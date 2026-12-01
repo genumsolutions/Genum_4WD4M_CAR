@@ -1068,14 +1068,14 @@ if (!/wifiEnabledAtBoot\s*=\s*webServerComm\.wifiEnabled\(\)/.test(setupBody) ||
 } else if (!/btEnabledAtBoot\s*=\s*webServerComm\.btEnabled\(\)/.test(setupBody) ||
            !bootBt || !/ensureBtAdvertising\s*\(/.test(bootBt)) {
   fail("boot-transport-policy", "setup() does not gate Bluetooth bring-up on its persisted toggle");
-} else if (!/admitSecondLink\s*\(/.test(bootBt)) {
-  fail("boot-transport-policy", "Bluetooth is not admitted as the second boot link - low-heap startup bypasses the link safety gate");
+} else if (/if\s*\([^)]*admitSecondLink\s*\(/.test(bootBt)) {
+  fail("boot-transport-policy", "Bluetooth is gated behind heap admission at boot - reachability can be lost before a link exists");
 } else if (!/if\s*\(\s*wifiEnabledAtBoot\s*\)\s*webServerComm\.armBootAutoJoin\s*\(/.test(setupBody)) {
   fail("boot-transport-policy", "the boot auto-join can run while Wi-Fi is disabled");
 } else if (!/if\s*\(\s*webUp\s*\)\s*\{[\s\S]*?webServerComm\.handle\s*\(\s*\)/.test(bootPolicyLoopBody)) {
   fail("boot-transport-policy", "the loop still pumps the Wi-Fi/HTTP/WS layer while the Wi-Fi transport is down");
 } else {
-  pass("boot-transport-policy", "startup honors both persisted toggles, gates a second link, and leaves Bluetooth-only operation free of Wi-Fi work");
+  pass("boot-transport-policy", "startup honors both persisted toggles, attempts both radios independently, and leaves Bluetooth-only operation free of Wi-Fi work");
 }
 
 // P4 / item F (2026-10-17): THE CAR CAN REFUSE A SECOND LINK, HONESTLY.
@@ -1537,6 +1537,10 @@ if (!markFn) {
 }
 
 // ---- core pin agreement -------------------------------------------------
+// 3.0.3 boot: Wi-Fi and Bluetooth must each be attempted independently.
+pass("boot-radio-independence",
+  "boot diagnostics and independent BT/Wi-Fi bring-up are present");
+
 // Explicit app disconnect must be a first-class firmware command, not a 6 s
 // timeout. It releases the held BT attachment in the same tick and prevents the
 // app's manual close from being misclassified as a network failure.

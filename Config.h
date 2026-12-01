@@ -40,7 +40,7 @@
 // remembered-router switch is OFF.
 // U-144 (2026-11-27): 1.3.23 -> 1.3.24. Residue cleanup only (stale header/comment
 // text, a duplicated include); no behaviour change.
-#define FW_VERSION "3.0.2"  // see TRACKS/CHANGELOG.md
+#define FW_VERSION "3.0.3"  // see TRACKS/CHANGELOG.md
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
 // devices by this id, never by a name: `FW_NAME`/`BT_SPP_NAME` are free text and
@@ -193,7 +193,9 @@ constexpr unsigned long BT_HARD_RESTART_MS = 120000u;
 // four missed STATE frames: short enough that a dead link releases the AP before
 // the owner reaches for the power switch, long enough that a busy radio cannot
 // trip it.
-constexpr unsigned long BT_SPP_STALL_MS = 6000u;
+// 30 s is long enough for an idle/app-suspended phone to remain honest. The
+// earlier 6 s window declared healthy sockets dead on a slow radio pass.
+constexpr unsigned long BT_SPP_STALL_MS = 30000u;
 
 // ===== P1b/T-7c · power/heap guards (2WD1M car parity) =====
 // Never drive with less free heap than this (emergency motor stop).

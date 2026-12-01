@@ -1,6 +1,6 @@
 # TODO — Genum_4WD4M_CAR
 
-## 2026-12-01 bench round — WIP (3.0.2 source, unflashed)
+## 2026-12-01 bench round — WIP (3.0.3 source, unflashed)
 
 Owner flashed 3.0.0 on both cars and saw no change; that is correct — since the tree restore the
 only source diff is the `FW_VERSION` string (`git diff 46bfb97..HEAD -- '*.cpp' '*.h' '*.ino'` is

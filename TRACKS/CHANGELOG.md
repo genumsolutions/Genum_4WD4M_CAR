@@ -11,6 +11,19 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
+## 3.0.3 (2026-12-01) — both boot radios, honest BT liveness, smaller Arduino builds
+
+- **No boot admission delay.** Wi-Fi and Bluetooth are each attempted independently at boot.
+  Bluetooth is no longer deferred merely because Wi-Fi raised first or low-heap admission would
+  normally hold the second link.
+- **Bluetooth idle links get a safer window.** `BT_SPP_STALL_MS` is 30 s instead of 6 s, so a
+  sleeping or slow app link is not falsely reported dead.
+- **Boot diagnostics name the radio result.** Serial now prints Wi-Fi AP/status and Bluetooth
+  bring-up/name immediately, so a missing hotspot or missing SPP name is diagnosable in one boot.
+- **Arduino IDE compile residue removed.** Vendored WebSockets examples, tests, Travis metadata,
+  build folders, and CI metadata are not part of the car sketch and no longer inflate indexing.
+- Source + gates only until this build is flashed and accepted on the car.
+
 ## 3.0.2 (2026-12-01) — owner-confirmed disconnect and boot-state closeout
 
 - **Explicit app disconnect is immediate.** The app sends `LINK;DROP`/`LINK;DROP;BT|WIFI`

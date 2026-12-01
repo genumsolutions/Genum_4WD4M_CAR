@@ -297,24 +297,28 @@ void setup() {
   // second-link heap budget permits it; the loop retries after the heap recovers.
   const bool wifiEnabledAtBoot = webServerComm.wifiEnabled();
   const bool btEnabledAtBoot = webServerComm.btEnabled();
+  Serial.printf("[BOOT] radios wifi=%d bt=%d heap=%u\n",
+                wifiEnabledAtBoot ? 1 : 0, btEnabledAtBoot ? 1 : 0,
+                static_cast<unsigned>(ESP.getFreeHeap()));
   if (wifiEnabledAtBoot) {
     webServerComm.beginAlwaysOn();
     webUp = true;
     delay(80);  // let supply settle after WiFi AP+STA power spike
+    Serial.printf("[BOOT] Wi-Fi bring-up ap=%d name=%s ip=%s\n",
+                  webServerComm.apIsUp() ? 1 : 0,
+                  webServerComm.apBroadcastId(),
+                  WIFI_AP_IP);
   }
 
   // U-110 (owner 2026-10-14): bring Bluetooth up AFTER Wi-Fi has settled into
   // AP_STA mode when Wi-Fi is enabled. If Wi-Fi is off, Bluetooth is the first
   // and only link and must not be subjected to the second-link heap gate.
   if (btEnabledAtBoot) {
-    if (!webUp || webServerComm.admitSecondLink()) {
-      // btUp mirrors the ACTUAL bring-up; a failed SerialBT.begin() remains
-      // eligible for the regular retry in loop().
-      btUp = ensureBtAdvertising();
-    } else {
-      btUp = false;
-      Serial.println("[POWER] Bluetooth deferred - second link exceeds heap budget");
-    }
+    // 3.0.3: boot reachability wins over the old second-link admission gate.
+    // The loop remains responsible for heap-safe recovery after bring-up.
+    btUp = ensureBtAdvertising();
+    Serial.printf("[BOOT] Bluetooth bring-up=%d name=%s\n",
+                  btUp ? 1 : 0, BT_SPP_NAME);
   }
   modeManager.setAuxComm(&btComm);   // Bluetooth stays the aux transport
   modeManager.setComm(&webServerComm);  // comm_ = always-on web transport
