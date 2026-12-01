@@ -1465,6 +1465,77 @@ if (!/getBool\s*\(\s*"boot_autojoin"\s*,\s*true\s*\)/.test(wscPlain)) {
   pass("boot-hop-off", "boot auto-join defaults ON and is honoured (load default + arm guard + factory default): the car returns to its last switched router, non-blocking, and a wiped car stays on its own AP because the router was wiped too");
 }
 
+// ---- 2026-12-01 link-ownership invariants (16-21) -----------------------
+// Regression gates for the round that cost the owner two flashes. Every rule
+// here was green while the car misbehaved, because the code enforced the wrong
+// rule; each check reads CODE (comments and literals blanked), so the long
+// explanations added this round cannot satisfy it.
+{
+const btSrc = code(read("BluetoothComm.cpp"));
+const mmSrc = code(read("ModeManager.cpp"));
+const wsSrc = code(read("WebServerComm.cpp"));
+const cfgSrc = code(read("Config.h"));
+
+const wedgedFn = body(btSrc, "bool BluetoothComm::sppWedged() const");
+const connFn = body(btSrc, "bool BluetoothComm::connected()");
+const btReadFn = body(btSrc, "int BluetoothComm::read()");
+const failsafeFn = body(mmSrc, "void ModeManager::checkFailsafe()");
+const sendStateFn = body(mmSrc, "void ModeManager::sendState()");
+const markFn = body(wsSrc, "bool WebServerComm::markFirmwareVersion()");
+
+if (!wedgedFn || !connFn || !btReadFn) {
+  fail("bt-liveness-attach",
+    "BluetoothComm.cpp no longer has sppWedged()/connected()/read() where this gate expects them - the SPP liveness rule cannot be checked");
+} else if (/txSinceAttach_/.test(wedgedFn)) {
+  fail("bt-liveness-attach",
+    "sppWedged() is gated on txSinceAttach_ again: the window would only arm after a successful write, so a socket that attaches and never accepts a byte reports connected forever (2026-12-01 bench: AP parked, LINKCAP 0)");
+} else if (!/attached_/.test(wedgedFn) || !/lastProgressMs_/.test(wedgedFn)) {
+  fail("bt-liveness-attach",
+    "sppWedged() no longer measures attachment progress (attached_ / lastProgressMs_) - the liveness verdict is back to a belief");
+} else if (!/attached_\s*=\s*true/.test(connFn) || !/lastProgressMs_\s*=\s*[^;]*;/.test(connFn)) {
+  fail("bt-liveness-attach",
+    "connected() does not open the progress window when the client appears - a new client would inherit a stale timestamp");
+} else if (!/lastProgressMs_\s*=\s*[^;]*;/.test(btReadFn)) {
+  fail("bt-liveness-attach",
+    "BluetoothComm::read() no longer counts a byte FROM the phone as progress - only a write would prove the link, which is the half-rule that failed");
+} else if (!/BT_SPP_STALL_MS/.test(cfgSrc) || /BT_SPP_TX_STALL_MS/.test(cfgSrc)) {
+  fail("bt-liveness-attach",
+    "Config.h must define BT_SPP_STALL_MS and must not bring back the write-armed BT_SPP_TX_STALL_MS");
+} else {
+  pass("bt-liveness-attach",
+    "SPP liveness is armed at attachment and fed by a byte in either direction (invariant 16)");
+}
+
+if (!failsafeFn || !sendStateFn) {
+  fail("loss-edge-state",
+    "ModeManager.cpp no longer has checkFailsafe()/sendState() where this gate expects them");
+} else if (failsafeFn.indexOf("sendState()") < 0 ||
+           failsafeFn.indexOf("sendState()") > failsafeFn.indexOf("onLinkLost()")) {
+  fail("loss-edge-state",
+    "checkFailsafe() does not send a final STATE before onLinkLost() - the app gets no car-side 'gone' frame (invariant 18)");
+} else if (!/if\s*\(\s*comm_\s*\)\s*sendStateOn\(\*comm_\)/.test(sendStateFn) ||
+           !/if\s*\(\s*auxComm_\s*&&\s*auxComm_\s*!=\s*comm_\s*\)\s*sendStateOn\(\*auxComm_\)/.test(sendStateFn)) {
+  fail("loss-edge-state",
+    "sendState() skips a transport whose connected() is false - the final frame can never reach a socket that has just gone away");
+} else {
+  pass("loss-edge-state", "one final STATE on the loss edge, attempted on both transports (invariant 18)");
+}
+
+if (!markFn) {
+  fail("flash-keeps-router",
+    "WebServerComm.cpp has no markFirmwareVersion() - a version change would fall back to whatever wipe logic is left");
+} else if (/\.remove\s*\(/.test(markFn)) {
+  fail("flash-keeps-router",
+    "markFirmwareVersion() erases NVS keys again: a flash would wipe the saved router, which is the 3.0.0 defect (invariant 19)");
+} else if (/wipeRoutersOnFreshFirmware/.test(wsSrc)) {
+  fail("flash-keeps-router",
+    "wipeRoutersOnFreshFirmware() is back - a firmware version change must never erase stored networks (invariant 19)");
+} else {
+  pass("flash-keeps-router", "a version change records the mark and keeps the saved router (invariant 19)");
+}
+
+}
+
 // ---- core pin agreement -------------------------------------------------
 // CI and the local syntax gate must build the SAME core, or neither proves the
 // binary the owner flashes. This has drifted twice: 3.3.12 locally vs 3.3.11 in
