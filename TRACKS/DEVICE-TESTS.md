@@ -770,6 +770,10 @@ owner's — the order and capture commands are in `TRACKS/RUNSHEET.md`.
 > stuck on one of the outside router and not even showing its own webpage"*. **Flash 1.3.0 first** —
 > the FIRST boot after this flash must come up with an EMPTY router registry (the `[FIRST-BOOT]` line).
 
+> **SUPERSEDED 2026-12-01 (invariant 19):** a flash no longer erases the router registry, so the
+> `[FIRST-BOOT] ... erased` line below is gone. Keep U-98-3 (boot returns to the last-switched
+> router) as the live row; for a clean slate now, run `FACTORY;RESET` and re-add the router.
+
 - [ ] **U-98-1 — the first boot after a flash is clean.** Right after flashing 1.3.0 the serial shows
       `[FIRST-BOOT] firmware 1.3.0 is a fresh install - saved router/config NVS erased`. The saved
       router list (`NETW;` / the page dropdown) contains only `4WD4MCar_WiFi`; no pre-flash router

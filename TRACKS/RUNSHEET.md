@@ -39,9 +39,10 @@ bench pass below verifies them, not re-flashes them:
 | P5 (1.3.11) | issues 7 + 9 — `WIFICFG;WIFI;OFF` really hides everything (Step 8b / E3) |
 | app P1..P3, P6, P7 (OTA) | the 14-issue Remote/UX + dual-link + persistence work (rows in `mobile/TESTING.md`) |
 
-⚠ A firmware-version change wipes the saved routers + transport toggles on the
-first boot (`wipeRoutersOnFreshFirmware()`): both transports ON, auto-join OFF (Q1),
-no router saved. Re-add your router in Step 5.
+⚠ 2026-12-01 (invariant 19): a firmware-version change NO LONGER wipes the saved
+routers or the transport settings (`markFirmwareVersion()` only records the mark).
+The car returns to its last used network after a flash. For a clean slate run
+`FACTORY;RESET`, then re-add your router in Step 5.
 
 ## 1 · Flash 1.3.19 (USB)
 
