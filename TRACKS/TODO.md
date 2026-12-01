@@ -1,6 +1,6 @@
 # TODO — Genum_4WD4M_CAR
 
-## 2026-12-01 bench round — WIP (3.0.4 source, unflashed)
+## 2026-12-01 bench round — WIP (3.0.6 source, unflashed)
 
 Owner flashed 3.0.0 on both cars and saw no change; that is correct — since the tree restore the
 only source diff is the `FW_VERSION` string (`git diff 46bfb97..HEAD -- '*.cpp' '*.h' '*.ino'` is
@@ -17,6 +17,23 @@ at 0. **Fixed in source (3.0.1):** the window opens at attachment and is fed by 
 direction (`BT_SPP_STALL_MS`, 6 s); one final STATE is sent on the loss edge; `LINK_OWNER_HOLD_MS`
 is 250 ms; and `markFirmwareVersion()` no longer erases the saved router on a version change.
 Compiled clean. Status stays `WIP` until flashed and confirmed on the car (F-61).
+
+### 3.0.6 update (2026-12-02)
+
+- Firmware marker is 3.0.6 in `Config.h`; source contracts, webpage JS and
+  syntax gates pass locally, and GitHub Arduino CI run `46734060909` passed
+  for commit `b483e77`.
+- 3.0.6 has NOT been flashed to this car. The reconnect-admission fix is in
+  source only, so all device rows remain unproven (F-61).
+- Next: flash 3.0.6, confirm `/status` and OLED read 3.0.6, then run the
+  BT/Wi-Fi handoff, reconnect and fail-safe rows separately from the 2WD1M.
+  Do not infer this car's behavior from the 2WD1M bench.
+- Flash-ready cold build (core 4.0.0 / Huge APP) on 2026-12-02:
+  1,832,622 B program storage (58%), 79,388 B RAM (24%). Application SHA-256
+  `69c5157c1a8207b986b281c3f52d4061d847c79f04d11fc83c92a305576057dd`;
+  merged image SHA-256
+  `5687d79eda945b2027926d73ec3f6f8943d04e24d4c4033024f7a94e8a002b7b`.
+  Artifacts are in `.build/` (gitignored, local).
 
 ## 2026-11-27 U-143 — WIP (not flashed)
 
