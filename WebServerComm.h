@@ -617,8 +617,7 @@ public:
   // P4: latched when admitSecondLink() refuses a second transport.
   // Cleared the moment both links are up (or a transport is toggled off). Only
   // reported while both transports are enabled (see linkCapCode()).
-  bool linkCapRefused_ = false;
-void advanceRejoinStep();
+  bool linkCapRefused_ = false;  void advanceRejoinStep();
   uint8_t rejoinStep_;
   // U-95 Phase 2: MODE_WAIT bookkeeping. modeWaitStartMs_ is the base of the
   // current drop's settle window; modeDropAttempts_ bounds the re-issues so a
@@ -804,6 +803,8 @@ void advanceRejoinStep();
   void startMdns();
   void stopMdns();
   bool mdnsRunning_;
+
+  void markClientDropped();
 
 private:
   void handleRoot();

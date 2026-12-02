@@ -2067,6 +2067,16 @@ bool WebServerComm::staBusy() const {
   }
 }
 
+void WebServerComm::markClientDropped() {
+  // Drop the attached WebSocket client(s) so the Wi-Fi side clears its
+  // attachment verdict in the same tick the Bluetooth side does. This is the
+  // symmetrical half of the LINK;DROP teardown: stop() tears the whole
+  // transport down, markClientDropped only drops the client.
+  ws.close();
+  ws.disconnect();
+  Serial.println("[LINK] Wi-Fi app disconnect acknowledged");
+}
+
 void WebServerComm::advanceRejoinStep() {
   // U-121 Phase E2: the heap gate — an app-driven connect must never issue its
   // first WiFi.mode()/WiFi.begin() against a starved heap. See

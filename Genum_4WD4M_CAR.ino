@@ -249,6 +249,12 @@ void setup() {
   modeManager.setSystemCommandHook([](const char* cmd) -> bool {
     if (strcmp(cmd, "LINK;DROP") == 0 || strcmp(cmd, "LINK;DROP;BT") == 0 ||
         strcmp(cmd, "LINK;DROP;WIFI") == 0) {
+      // Drop the OTHER transport's attached-verdict too. A LINK;DROP;WIFI must
+      // clear the Bluetooth side (so the car does not stay stuck in BT methods),
+      // and a LINK;DROP;BT must clear the Wi-Fi side, so the second connect
+      // attempt after a disconnect does not collide with stale state.
+      // this is the symmetrical teardown the owner expects on both sides.
+      webServerComm.markClientDropped();
       btComm.markClientDropped();
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
