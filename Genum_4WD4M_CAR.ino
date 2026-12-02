@@ -92,6 +92,12 @@ static void trackLinkEvents(bool btNow, bool webNow) {
 // calls btComm.begin()) above setup() would sort that call before the record.
 static bool ensureBtAdvertising();
 
+// Link ownership arbitration state — declared early so the LINK;DROP handler
+// in the system command hook (inside setup()) can reset them directly.
+static bool btParked = false;    // Bluetooth stopped because Wi-Fi owns the link
+static bool wifiParked = false;  // own AP parked because Bluetooth owns the link
+static unsigned long linkIdleSinceMs = 0;
+
 void setup() {
   Serial.begin(115200);
   delay(50);
@@ -256,6 +262,12 @@ void setup() {
       // this is the symmetrical teardown the owner expects on both sides.
       webServerComm.markClientDropped();
       btComm.markClientDropped();
+      // Reset link ownership arbitration state so both transports can reopen
+      // immediately after a LINK;DROP without waiting for the hold period.
+      btParked = false;
+      wifiParked = false;
+      webServerComm.setOtherLinkParked(false);
+      linkIdleSinceMs = 0;
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
       modeManager.sendState();
@@ -447,9 +459,6 @@ static bool ensureBtAdvertising() {
 // all the time (screen off, Wi-Fi roaming) and each drop must not churn the
 // other radio. While anything is live the hold never starts, so a busy session
 // cannot flap.
-static bool btParked = false;    // Bluetooth stopped because Wi-Fi owns the link
-static bool wifiParked = false;  // own AP parked because Bluetooth owns the link
-static unsigned long linkIdleSinceMs = 0;
 
 static void arbitrateLinkOwnership() {
   // Only meaningful while BOTH methods are enabled. One method on is the owner's
