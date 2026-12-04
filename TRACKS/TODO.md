@@ -35,6 +35,23 @@ Compiled clean. Status stays `WIP` until flashed and confirmed on the car (F-61)
   `5687d79eda945b2027926d73ec3f6f8943d04e24d4c4033024f7a94e8a002b7b`.
   Artifacts are in `.build/` (gitignored, local).
 
+### 2026-12-04 flash attempt — BLOCKED (no board)
+
+- `arduino-cli board list` and `serial.tools.list_ports` both report no device, so
+  3.0.6 was NOT uploaded. No device row is proven (F-61).
+- Current on-disk `.build/Genum_4WD4M_CAR.ino.bin`: 1,832,896 B, SHA-256
+  `5f79255488ce46c10b3d1aa91dc83c830b9a34c2c631ad57e94fb02d2961cc98`; merged
+  SHA-256 `e4957e05eeb0e556410f998df64028f004cfdc1ed6152a2c8de475f57ab3e001`.
+  The 2026-12-02 value `69c5157c…` is superseded: the image was rebuilt after the
+  `LINK;DROP` commits and contains `3.0.6` + `LINK;DROPPED`.
+- The binary (22:54) predates the uncommitted `L298NControl.cpp` edit (23:43), so
+  it does not include that change. Resolve the edit before any rebuild; record the
+  new hash if the image changes.
+- Source gates on the current tree: firmware contract 0 failures, webpage JS PASS,
+  `FW_VERSION` is 3.0.6.
+- Next: connect the board, confirm its port/MAC, flash application-only at 115200,
+  confirm `/status` and the OLED read 3.0.6, then run the U-144 handoff rows.
+
 ## 2026-11-27 U-143 — WIP (not flashed)
 
 Owner audit round, both cars. Findings and evidence live in
