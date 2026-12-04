@@ -243,23 +243,39 @@ void L298NControl::setSpeed(uint16_t speed) {
   // U-132: mid-reversal or stopped there is nothing turning to re-target; the
   // pending/next drive() carries the new magnitude.
   if (applied_ == Action::STOP || pending_) return;
-  // U-133: same reasoning as drive() — an unchanged demand leaves the in-flight
-  // ramp alone instead of restarting its window every hold-resend.
   // U-141: smooth speed changes — only start a new ramp if the requested
   // speed differs significantly from the current applied duty (deadband ~5%)
   // to prevent jitter from tiny fluctuations in the app's speed value.
   uint32_t newDuty = mapSpeedToDuty(speed);
-  if (ramping_) {
-    // Use the old maxDuty from mapSpeedToDuty's scope; approximate with
-    // full-scale duty = (1 << PWM_RESOLUTION) - 1. Compute 5% of that.
-    uint32_t fullDuty = (1u << PWM_RESOLUTION) - 1u;
+  uint32_t fullDuty = (1u << PWM_RESOLUTION) - 1u;
+  if (!ramping_) {
+    // Not currently ramping: only start a ramp if the change is significant.
+    // For small changes, just update the applied duty directly to avoid residue
+    // motion from re-ramping on every tiny speed echo.
+    uint32_t dutyDelta = labs(newDuty - lastDuty_);
+    if (dutyDelta >= (fullDuty / 20)) {
+      // Significant change: start a ramp from the current duty.
+      rampFromDuty_ = lastDuty_;
+      targetDuty_ = newDuty;
+      rampStartMs_ = millis();
+      ramping_ = true;
+    } else {
+      // Small change: just update the applied duty directly, no ramp.
+      lastDuty_ = newDuty;
+      writeDuty(newDuty);
+    }
+  } else {
+    // Currently ramping: retarget the ramp from where the duty is now.
     uint32_t dutyDelta = labs(newDuty - targetDuty_);
-    if (dutyDelta < (fullDuty / 20)) return;  // <5% change: let ramp complete
+    if (dutyDelta < (fullDuty / 20)) {
+      // <5% change: let the in-flight ramp complete naturally.
+      return;
+    }
+    // Significant change during a ramp: retarget from current duty.
+    rampFromDuty_ = lastDuty_;
+    targetDuty_ = newDuty;
+    rampStartMs_ = millis();
   }
-  rampFromDuty_ = lastDuty_;
-  targetDuty_ = newDuty;
-  rampStartMs_ = millis();
-  ramping_ = true;
 }
 
 #endif

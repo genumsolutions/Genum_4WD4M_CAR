@@ -11,6 +11,16 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
+## 3.0.7 — speed-ramp retarget fix (unflashed)
+
+- **Small speed echoes no longer restart the ramp.** `L298NControl::setSpeed()`
+  now applies a sub-5%-of-full-duty change directly when no ramp is in flight,
+  and only retargets a ramp from the current duty when the change is significant.
+  Previously every call made while not ramping began a new ramp, producing
+  residue motion on repeated speed echoes. Same fix as 2WD1M 3.0.7.
+- Firmware marker is 3.0.7. Local `arduino-cli` build passed on core 4.0.0 /
+  Huge APP: **1,832,754 B (58%) flash / 79,380 B (24%) RAM**. Not flashed.
+
 ## 3.0.6 — reconnect admission parity
 
 - **Repeat-connect gate corrected to match 2WD1M.** The running web server is not
