@@ -159,8 +159,37 @@ jobs:
           done
 
       - name: Compile sketch
+        # --build-path puts the artifacts somewhere this job can name, so the
+        # image that reaches the car can be published with its hash instead of
+        # being rebuilt on a workstation toolchain that is not pinned.
         run: |
           arduino-cli compile \
             --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
             --libraries libraries \
+            --build-path build-out \
             Genum_4WD4M_CAR.ino
+
+      - name: Record the image identity
+        # 2026-12-05: the local .build/ folder still held the pre-3.0.7 image, so
+        # the flashed 3.0.7 on the car came from an unrecorded workstation build.
+        # Publishing the image with its hash and FW_VERSION makes "what is on the
+        # car" checkable without trusting a filename.
+        run: |
+          echo "### Firmware image" >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum build-out/Genum_4WD4M_CAR.ino.bin | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -m1 'FW_VERSION' Config.h | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the flashable image
+        uses: actions/upload-artifact@v4
+        with:
+          name: 4WD4M-firmware-${{ github.sha }}
+          path: |
+            build-out/Genum_4WD4M_CAR.ino.bin
+            build-out/Genum_4WD4M_CAR.ino.merged.bin
+            build-out/Genum_4WD4M_CAR.ino.bootloader.bin
+            build-out/Genum_4WD4M_CAR.ino.partitions.bin
+          if-no-files-found: error
+          retention-days: 90
