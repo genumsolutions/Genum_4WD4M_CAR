@@ -41,6 +41,16 @@
 // U-144 (2026-11-27): 1.3.23 -> 1.3.24. Residue cleanup only (stale header/comment
 // text, a duplicated include); no behaviour change.
 #define FW_VERSION "3.0.8"  // see TRACKS/CHANGELOG.md
+// Parity note (2026-12-05, 3.0.8): this tree carries NO steering servo, so the servo
+// slew-limit remediation (S-12, brownout) implemented for the 2WD1M car in 3.0.8 does
+// NOT live here. The 2WD1M tree is the only one with a SteeringServo / SERVO_SLEW
+// tunables; this car's 3.0.8 bump is parity-only — FW_VERSION to 3.0.8 plus the
+// changelog/TODO/DEVICE-TESTS updates that keep this fleet member on the same reported
+// version as the 2WD1M car. The servo-override fields in the "Motor / servo / trim
+// pins" section below (SERVO_PIN etc.) are intentionally absent: there is no steering
+// hardware on this board, and TwoWD1M here is a stub that stores the joystick servo
+// deviation for the OLED but never writes it to a servo (see TwoWD1M.cpp and the note
+// at ModeManager.cpp:890).
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
 // devices by this id, never by a name: `FW_NAME`/`BT_SPP_NAME` are free text and
