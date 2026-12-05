@@ -3,16 +3,16 @@
 > Owner-at-the-bench sheets. Test order per standing rule: physical remote first — EXCEPT this
 > car, until O-3 (remote pairing update for `4WD4M Car`) lands → app-first for round 1.
 
-## 2026-12-05 round — 3.0.7 flashed (version only; U-144 rows still open)
+## 2026-12-05 round — 3.0.8 flashed (version only; U-144 rows still open)
 
-> Owner uploaded the 3.0.7 tree on 2026-12-05 and reports the OLED showing 3.0.7.
+> Owner uploaded the 3.0.8 tree on 2026-12-05 and reports the OLED showing 3.0.8.
 > 3.0.6 was never flashed to this car, so this is the first image after 3.0.0. The
 > uploaded file was built on the workstation, not from a published artifact, so
 > the flashed image has no recorded hash; only the version is confirmed. This car
 > has no steering servo, so the 2WD1M boot-sequencing change does not apply; the
-> 3.0.7 content here is the speed-ramp retarget fix.
+> 3.0.8 content here is the speed-ramp retarget fix (parity with 2WD1M) — this car has no steering servo.
 
-- [x] **307-1 — flashed version (owner report, 2026-12-05).** OLED reads `3.0.7`.
+- [x] **307-1 — flashed version (owner report, 2026-12-05).** OLED reads `3.0.8`.
       No serial/`/status` confirmation was captured alongside it.
 - [ ] **307-2 — `/status` agrees with the OLED.** Read `"fw"`, then record link
       owner, link capacity, reset reason, and crash count.

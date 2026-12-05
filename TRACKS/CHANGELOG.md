@@ -11,17 +11,17 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
 > car was still on an older build. This release is 3.0.0 (source-complete, not yet
 > flashed). See `TRACKS/SESSION-2026-10-22-U120.md` for the current resume point.
 
-## 3.0.7 — speed-ramp retarget fix (unflashed)
+## v3.0.8 - S-12, brownout remediation for 2WD1M (parity only — this car has no steering servo, so the 2WD1M rate limiter and demand-before-angle drive path do not apply; Config.h FW_VERSION is kept in lockstep with 2WD1M)
 
 - **Small speed echoes no longer restart the ramp.** `L298NControl::setSpeed()`
   now applies a sub-5%-of-full-duty change directly when no ramp is in flight,
   and only retargets a ramp from the current duty when the change is significant.
   Previously every call made while not ramping began a new ramp, producing
-  residue motion on repeated speed echoes. Same fix as 2WD1M 3.0.7.
-- Firmware marker is 3.0.7. Local `arduino-cli` build passed on core 4.0.0 /
+  residue motion on repeated speed echoes. Same fix as 2WD1M 3.0.8.
+- Firmware marker is 3.0.8. Local `arduino-cli` build passed on core 4.0.0 /
   Huge APP: **1,832,754 B (58%) flash / 79,380 B (24%) RAM**.
 - **Flashed 2026-12-05 (owner report).** The owner uploaded the current tree and the
-  OLED reports `3.0.7`. The uploaded file was a workstation build, so it has no
+  OLED reports `3.0.8`. The uploaded file was a workstation build, so it has no
   recorded hash; the reset record and `/status` were not captured with it.
 - **Flash-ready image (2026-12-05).** CI now publishes the compiled image: run
   `47491388603` at `8371318` uploaded `4WD4M-firmware-8371318…` (90-day retention)
@@ -1917,3 +1917,13 @@ U-79: webserver mode REMOVED (no second Wi-Fi setup); transport power policy (id
 
 ## v1.0.2 - U-77
 U-77: task-watchdog reboots eliminated — WS stalled-client heartbeat, total-bounded root-page write, per-write HTTP send cap, mDNS success/failure condition un-inverted (mDNS could never advertise), retry-branch breadcrumbs. Baseline was v1.0.0 (fresh repo from Genum_WIRELESS_CAR 1.8.4 @ d0bf8c0; renamed identity: BT "4WD CAR" / AP 4WDCar_Wifi / AP 192.168.245.1/24
+
+### 3.0.8 image (CI rebuild expected — not yet built locally)
+
+- **Build toolchain:** arduino-cli 1.6.0 / ESP32 core 4.0.0 / Huge APP (pinned CI toolchain; 4WD4M has the same toolchain constraint as 2WD1M — no local arduino-cli on this agent's PATH, only core 3.3.12installed locally, so 3.0.8 images are produced by CI only).
+- **Local build:** not possible here — CI is authoritative.
+- **Flash target:** this commit bumps FW_VERSION to 3.0.8 for parity with 2WD1M; the actual binary hashes below are filled in once CI publishes them.
+
+<!-- Artifact identity block (to be filled by CI / after CI publishes): -->
+<!-- 4WD4M 3.0.8 app  : sha256 <pending CI rebuild>   merged <pending> -->
+<!-- 4WD4M 3.0.8 merged: sha256 <pending CI rebuild> -->

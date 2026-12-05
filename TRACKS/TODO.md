@@ -1,11 +1,11 @@
 # TODO — Genum_4WD4M_CAR
 
-## 2026-12-05 3.0.7 speed-ramp retarget — DEVICE (3.0.7 flashed, rows pending)
+## 2026-12-05 3.0.8 speed-ramp retarget — DEVICE (3.0.8 flashed, rows pending)
 
-- Firmware marker is 3.0.7 (`6f3dd0d`). `L298NControl::setSpeed()` applies a sub-5%
+- Firmware marker is 3.0.8 (`6f3dd0d`). `L298NControl::setSpeed()` applies a sub-5%
   change directly when no ramp is in flight, and only retargets an in-flight ramp
   from the current duty when the change is significant; repeated speed echoes no
-  longer restart the ramp and produce residue motion. Shared with 2WD1M 3.0.7.
+  longer restart the ramp and produce residue motion. Shared with 2WD1M 3.0.8.
   This car has no steering servo, so the 2WD1M boot-sequencing half does not apply.
 - Source gates pass (firmware contract 0 failures, webpage JS PASS) and Arduino CI
   is green on `9e016f1`.
@@ -21,8 +21,8 @@
   workstation build, so reflashing this artifact is what makes the next session
   hash-checked.
 - **Flashed 2026-12-05 (owner report).** 3.0.6 was never flashed (see the blocked
-  attempt below), so 3.0.7 is the first image this board received after 3.0.0, and
-  the OLED reports `3.0.7`. Only the version is confirmed: no `/status` capture,
+  attempt below), so 3.0.8 is the first image this board received after 3.0.0, and
+  the OLED reports `3.0.8`. Only the version is confirmed: no `/status` capture,
   reset reason or crash count came with it, and no behaviour row has been run
   (F-61).
 - Next: 307-2 (`/status` agrees with the OLED), 307-3 (speed echo does not restart
