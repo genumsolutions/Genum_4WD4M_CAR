@@ -19,7 +19,18 @@ one-line dump was not. `Config.h:10` remains the source of truth for the value.
   Previously every call made while not ramping began a new ramp, producing
   residue motion on repeated speed echoes. Same fix as 2WD1M 3.0.7.
 - Firmware marker is 3.0.7. Local `arduino-cli` build passed on core 4.0.0 /
-  Huge APP: **1,832,754 B (58%) flash / 79,380 B (24%) RAM**. Not flashed.
+  Huge APP: **1,832,754 B (58%) flash / 79,380 B (24%) RAM**.
+- **Flashed 2026-12-05 (owner report).** The owner uploaded the current tree and the
+  OLED reports `3.0.7`. The uploaded file was a workstation build, so it has no
+  recorded hash; the reset record and `/status` were not captured with it.
+- **Flash-ready image (2026-12-05).** CI now publishes the compiled image: run
+  `47491388603` at `8371318` uploaded `4WD4M-firmware-8371318…` (90-day retention)
+  on arduino-cli 1.6.0 / core 4.0.0 / Huge APP. It compiles to **1,899,958 B of a
+  3,145,728 B slot (60%) / 81,408 B (24%) RAM**. Application SHA-256
+  `017810f7dadd21e72546424f0544cbfa3565c52f19ab0f4be6dbc76fc919dc65` (1,900,112 B),
+  merged `78880bb77ea35133f88639c31591abca5220e5b95064a732736ff2925f66c3cc`,
+  bootloader `70b01ba1…92fade4`, partitions `aaae2888…a723edd`. Staged in
+  `.build/`; the superseded 3.0.6 image was moved to `.build-backup/`.
 
 ## 3.0.6 — reconnect admission parity
 

@@ -1,6 +1,6 @@
 # TODO — Genum_4WD4M_CAR
 
-## 2026-12-05 3.0.7 speed-ramp retarget — SOURCE ONLY (3.0.6 never flashed)
+## 2026-12-05 3.0.7 speed-ramp retarget — DEVICE (3.0.7 flashed, rows pending)
 
 - Firmware marker is 3.0.7 (`6f3dd0d`). `L298NControl::setSpeed()` applies a sub-5%
   change directly when no ramp is in flight, and only retargets an in-flight ramp
@@ -9,16 +9,24 @@
   This car has no steering servo, so the 2WD1M boot-sequencing half does not apply.
 - Source gates pass (firmware contract 0 failures, webpage JS PASS) and Arduino CI
   is green on `9e016f1`.
-- Build: the local `arduino-cli` build passed (1,832,754 B flash / 79,380 B RAM),
-  but the `.build/` image on disk is the 2026-12-02 22:54 3.0.6-era binary
-  (1,832,896 B, SHA-256 `5f792554…961cc98`). Rebuild from HEAD before flashing and
-  record the new application and merged hashes.
-- 3.0.6 was never flashed to this car (see the blocked attempt below), so 3.0.7 is
-  the first image this board receives after 3.0.0. Every device row remains
-  unproven (F-61); nothing here is device-verified.
-- Next: connect the board, confirm its port/MAC, flash application-only at 115200,
-  confirm `/status` and the OLED read 3.0.7, then run the U-144 handoff rows
-  separately from the 2WD1M.
+- Build: the local `arduino-cli` build passed (1,832,754 B flash / 79,380 B RAM).
+  The 2026-12-02 22:54 3.0.6-era binary that used to sit in `.build/`
+  (1,832,896 B, SHA-256 `5f792554…961cc98`) is now in `.build-backup/`.
+- **Flash-ready image (2026-12-05).** CI publishes the compiled image: run
+  `47491388603` at `8371318` uploaded `4WD4M-firmware-8371318…` (90-day
+  retention) on arduino-cli 1.6.0 / core 4.0.0 / Huge APP. Application 1,900,112 B
+  (1,899,958 B of a 3,145,728 B slot, 60%), RAM 81,408 B (24%). App SHA-256
+  `017810f7dadd21e72546424f0544cbfa3565c52f19ab0f4be6dbc76fc919dc65`, merged
+  `78880bb7…25f66c3cc`. Staged in `.build/`. The upload already on the car is a
+  workstation build, so reflashing this artifact is what makes the next session
+  hash-checked.
+- **Flashed 2026-12-05 (owner report).** 3.0.6 was never flashed (see the blocked
+  attempt below), so 3.0.7 is the first image this board received after 3.0.0, and
+  the OLED reports `3.0.7`. Only the version is confirmed: no `/status` capture,
+  reset reason or crash count came with it, and no behaviour row has been run
+  (F-61).
+- Next: 307-2 (`/status` agrees with the OLED), 307-3 (speed echo does not restart
+  the ramp), then the U-144 handoff rows — separately from the 2WD1M.
 
 ## 2026-12-01 bench round — WIP (3.0.6 source, unflashed)
 
