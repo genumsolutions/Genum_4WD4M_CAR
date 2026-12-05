@@ -1,5 +1,25 @@
 # TODO — Genum_4WD4M_CAR
 
+## 2026-12-05 3.0.7 speed-ramp retarget — SOURCE ONLY (3.0.6 never flashed)
+
+- Firmware marker is 3.0.7 (`6f3dd0d`). `L298NControl::setSpeed()` applies a sub-5%
+  change directly when no ramp is in flight, and only retargets an in-flight ramp
+  from the current duty when the change is significant; repeated speed echoes no
+  longer restart the ramp and produce residue motion. Shared with 2WD1M 3.0.7.
+  This car has no steering servo, so the 2WD1M boot-sequencing half does not apply.
+- Source gates pass (firmware contract 0 failures, webpage JS PASS) and Arduino CI
+  is green on `9e016f1`.
+- Build: the local `arduino-cli` build passed (1,832,754 B flash / 79,380 B RAM),
+  but the `.build/` image on disk is the 2026-12-02 22:54 3.0.6-era binary
+  (1,832,896 B, SHA-256 `5f792554…961cc98`). Rebuild from HEAD before flashing and
+  record the new application and merged hashes.
+- 3.0.6 was never flashed to this car (see the blocked attempt below), so 3.0.7 is
+  the first image this board receives after 3.0.0. Every device row remains
+  unproven (F-61); nothing here is device-verified.
+- Next: connect the board, confirm its port/MAC, flash application-only at 115200,
+  confirm `/status` and the OLED read 3.0.7, then run the U-144 handoff rows
+  separately from the 2WD1M.
+
 ## 2026-12-01 bench round — WIP (3.0.6 source, unflashed)
 
 Owner flashed 3.0.0 on both cars and saw no change; that is correct — since the tree restore the
