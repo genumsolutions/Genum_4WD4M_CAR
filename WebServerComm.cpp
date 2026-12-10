@@ -47,7 +47,7 @@ void WebServerComm::boardIdHex(char* out, size_t outLen) {
 
 WebServerComm::WebServerComm()
   : cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
-  connectingPending_(false), pendingRejoin_(false), retryBeginPending_(false), connectStartMs_(0), lastWifiRetryMs_(0),
+  connectingPending_(false), pendingRejoin_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
   staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
   mdnsRunning_(false), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0), staConnectedAtMs_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
   scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
@@ -1741,6 +1741,7 @@ bool WebServerComm::beginStation() {
   }
   startedAsAP = true;
   connectingPending_ = false;
+  rejoinFromRouter_ = false;
   // U-95 Phase 2: a deferred retry begin must not survive a power-policy
   // suspend/resume — the resume path's join decision belongs to the .ino
   // (U-79), not to a retry armed before the suspend.
@@ -1799,6 +1800,10 @@ void WebServerComm::rejoinNetwork() {
   // U-71 removed that, but the stale stamp stayed.
   retryBeginPending_ = false;
   lastWifiRetryMs_ = millis();
+  // Record whether we were on a router before this rejoin, so connected()
+  // can keep the link "up" during the teardown and the failsafe does not
+  // reset held drive state mid-switch ("data resets to default" report).
+  rejoinFromRouter_ = !startedAsAP;
   startedAsAP = true;
   rejoinStep_ = REJOIN_STEP_MODE;
   // P7/U-115: an EXPLICIT switch supersedes an armed boot probe — a probe that
@@ -2610,6 +2615,13 @@ void WebServerComm::handle() {
       connectingPending_ = false;
       pendingRejoin_ = false;
       startedAsAP = false;
+      rejoinFromRouter_ = false;
+      // A successful association spends the retry budget: reset it so a later
+      // drop gets a fresh set of attempts instead of giving up immediately
+      // ("wifi connects only at first then never on 2nd try").
+      staRetryCount_ = 0;
+      staGiveUpLogged_ = false;
+      staRetryDeferLogged_ = false;
       FW_LOG_VERBOSE("WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
       updateExtraInfo();
       // R-16/pronto: the moment the STA truth changes, push STATE so the
@@ -2750,6 +2762,7 @@ void WebServerComm::handle() {
       // a second stale is strictly better than a watchdog reboot.
       staGiveUpLogged_ = true;
       startedAsAP = true;
+      rejoinFromRouter_ = false;
       giveUpStep_ = GIVEUP_DISCONNECT;
       updateExtraInfo();
       // R-16/pronto: immediate STATE so the remote + app drop the stale SSID
@@ -3004,7 +3017,16 @@ bool WebServerComm::connected() {
   // correct for its ESP_SER dashboard, wrong as a link-loss signal for an
   // always-on layer.)
   if (ws.connectedClients() > 0) return true;
-  return WiFi.status() == WL_CONNECTED;
+  if (WiFi.status() == WL_CONNECTED) return true;
+  // A deliberate rejoin tears the STA down and rebuilds it; during that window
+  // WiFi.status() is not WL_CONNECTED even though the car is still "linked"
+  // from the user's point of view. Pretend connected so the failsafe does not
+  // fire onLinkLost() and wipe held drive state ("data resets to default").
+  if (rejoinFromRouter_ && (rejoinStep_ != REJOIN_STEP_IDLE || connectingPending_ ||
+                            retryBeginPending_ || pendingRejoin_)) {
+    return true;
+  }
+  return false;
 }
 
 // U-heap diet (2026-10-19): IPAddress::toString() builds a temporary Arduino
