@@ -2,6 +2,10 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.9 (2026-12-10)
+- armBootAutoJoin: fall back to lastGoodSsid_ when storedSsid_ is empty, so the car returns to the last connected router on restart instead of dead-ending on its own AP.
+- Web page: Full screen toggle for mobile browsers.
+
 ## Unreleased (2026-12-10)
 - Web page: added Full screen toggle button + requestFullscreen/exitFullscreen JS for mobile browsers (OnePlus Nord CE 2 fit/fullscreen request).
 - Pending device-test fixes: BT/WiFi heap handling, boot auto-join to last saved router, serial debug breadcrumbs for connection transitions.

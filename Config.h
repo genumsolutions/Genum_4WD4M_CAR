@@ -40,7 +40,7 @@
 // remembered-router switch is OFF.
 // U-144 (2026-11-27): 1.3.23 -> 1.3.24. Residue cleanup only (stale header/comment
 // text, a duplicated include); no behaviour change.
-#define FW_VERSION "3.0.8"  // see TRACKS/CHANGELOG.md
+#define FW_VERSION "3.0.9"  // see TRACKS/CHANGELOG.md
 // Parity note (2026-12-05, 3.0.8): this tree carries NO steering servo, so the servo
 // slew-limit remediation (S-12, brownout) implemented for the 2WD1M car in 3.0.8 does
 // NOT live here. The 2WD1M tree is the only one with a SteeringServo / SERVO_SLEW

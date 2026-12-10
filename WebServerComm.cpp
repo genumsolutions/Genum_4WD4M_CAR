@@ -2273,6 +2273,16 @@ void WebServerComm::armBootAutoJoin() {
     FW_LOG_VERBOSE("[WIFICFG] boot auto-join disabled - staying on own hotspot\n");
     return;
   }
+  // Fallback: if no last-SWITCHED router is recorded but a last-GOOD router
+  // is (the car connected to one previously), adopt it so the car still
+  // returns to that network on restart instead of dead-ending on its own AP.
+  if (!storedSsid_[0] && lastGoodSsid_[0]) {
+    safe_strcpy(storedSsid_, lastGoodSsid_, sizeof(storedSsid_));
+    safe_strcpy(storedPass_, lastGoodPass_, sizeof(storedPass_));
+    hasStoredWifi_ = true;
+    FW_LOG("[WIFICFG] boot: adopted last-good router \"%s\" (no stored)\n",
+           storedSsid_);
+  }
   if (!storedSsid_[0]) {
     FW_LOG_VERBOSE("[WIFICFG] boot: no last-switched router, staying on own hotspot\n");
     return;
