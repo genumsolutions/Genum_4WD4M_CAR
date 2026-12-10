@@ -2,6 +2,10 @@
 
 Per-release firmware notes, newest first.
 
+## Unreleased (2026-12-10)
+- Web page: added Full screen toggle button + requestFullscreen/exitFullscreen JS for mobile browsers (OnePlus Nord CE 2 fit/fullscreen request).
+- Pending device-test fixes: BT/WiFi heap handling, boot auto-join to last saved router, serial debug breadcrumbs for connection transitions.
+
 Extracted 2026-10-06 out of the `FW_VERSION` define in `Config.h`, where the whole
 history had grown into a single 3,247-character line - 34% of that file - which
 made `Config.h` hard to read, diff and blame. The notes were worth keeping; the
