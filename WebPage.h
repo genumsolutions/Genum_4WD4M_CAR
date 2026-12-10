@@ -470,6 +470,22 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
     // hops networks (the hotspot link drops by design; the page reconnects
     // automatically once the phone follows the car onto the router).
     var switchNote = '';
+    function toggleFs(){
+      try{
+        var el = document.documentElement;
+        if(!document.fullscreenElement){
+          if(el.requestFullscreen) el.requestFullscreen();
+          else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } else {
+          if(document.exitFullscreen) document.exitFullscreen();
+          else if(document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+      }catch(e){}
+    }
+    document.addEventListener('fullscreenchange', function(){
+      var b = document.getElementById('fsbtn');
+      if(b) b.innerText = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    });
     function escHtml(s){
       return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
     }
@@ -548,6 +564,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
   <div class='frame'>
     <h1>4WD4M Car</h1>
     <div class='top-selects'>
+      <button id='fsbtn' type='button' onclick='toggleFs()' style='flex:0 0 auto;height:46px;padding:0 10px;border-radius:6px;border:1px solid #555;background:#222;color:#fff;font-size:13px;font-weight:600;cursor:pointer'>Full screen</button>
       <select id='m'>
         <!-- F-57: the first option is the "car has not told us yet" state and is
              what the page shows until the car reports. The old page hardcoded
