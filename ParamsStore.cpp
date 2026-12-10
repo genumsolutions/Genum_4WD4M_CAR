@@ -1,8 +1,5 @@
-// =====================================================================
-// Genum_4WD4M_CAR — multimode 4WD4M car firmware (ESP32 + L298N)
-// File: ParamsStore.cpp — boot-state persistence (last mode + speed, T-13)
+// ParamsStore.cpp - last mode + speed persistence (botcfg namespace).
 // Property of GENUM SOLUTIONS PVT. LTD.
-// =====================================================================
 #include "ParamsStore.h"
 #include <Preferences.h>
 

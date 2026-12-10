@@ -1,38 +1,13 @@
-// =====================================================================
-// Genum_4WD4M_CAR — multimode 4WD4M car firmware (ESP32 + L298N)
-// File: WebPage.h — static browser control page served at / (PROGMEM)
-// Property of GENUM SOLUTIONS PVT. LTD.
-// =====================================================================
 #ifndef WEBPAGE_H
 #define WEBPAGE_H
+// WebPage.h - static browser control page served at / (PROGMEM raw string).
+// HTML/CSS/JS inside the raw literal is page content, not C++ comments.
+// Property of GENUM SOLUTIONS PVT. LTD.
 
 #include <pgmspace.h>
 
-// T-40 (round-3): fit-to-viewport, no scroll, no overflow. The single status
-// strip shows Status / Mode / Conn (RSSI/uptime/heap dropped per owner);
-// the ONLY speed readout sits beside the big slider (the duplicate id="speed"
-// meant the WS update hit the first element — the slider span never moved).
-// T-43: title matches the project name.
-// ROUND-6: added Uptime / Heap / SSID back to the info strip (JSON already
-// carried uptime_ms, free_heap, ssid); saved-router <select> now diff-rebuilds
-// (no flicker while the list or the page is focused); slider keeps its 100..255
-// car-floor range with explicit min/max labels.
-// T-67 (round-9): closed select 13px, open option 10px (owner: "too small" vs
-// "too big"). T-68 (round-9): landscape media query scaled the whole page into
-// the folded-keyboard window.
-// ROUND-11 (T-69/T-70): the page is rebuilt MOBILE-FIRST with a single
-// `@media (orientation:landscape)` breakpoint — it supersedes the old
-// max-height:440 block and the pure-shrink approach (owner: buttons were still
-// covering the data in landscape). Portrait = compact 2-row data ribbons above
-// the D-pad; landscape = a 3-column stage `[left data | control cross | right
-// data]` so the readouts move to the SIDES of the control area and every row
-// becomes a flex:1 band so the drive tiles grow as large as the window allows.
-// Dropdowns: collapsed selects are now ~44px (portrait) / 38px (landscape) tap
-// targets with larger text; the open option items are compact (10px, tight
-// line-height) so ALL 9 mode entries are visible without scrolling the list.
-// Data readouts share one type scale with tabular numerals. No JS contract
-// change: every element id the script addresses is unchanged.
-static const char PAGE_HTML[] PROGMEM = R"rawliteral(
+static const char PAGE_HTML[] PROGMEM =
+R"rawliteral(
 <!doctype html>
 <html>
 <head>
@@ -677,4 +652,4 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
-#endif // WEBPAGE_H
+#endif

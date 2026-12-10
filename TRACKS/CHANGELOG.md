@@ -2,6 +2,15 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.12 (2026-12-11)
+
+- Compile cleanup: stripped ~4,200 essay comment lines (string-aware parser, every string/char literal verified byte-identical before/after); `WebPage.h` raw string kept byte-identical.
+- Header decoupling so a change to one subsystem no longer recompiles the whole firmware: `OledDisplay.h` no longer includes `<U8g2lib.h>` (forward-declared; complete type only in `Oled_1_3.cpp`); `ModeManager.h` no longer includes `MotorControl.h`/`OledDisplay.h` (forward-declared; complete types in `ModeManager.cpp`); `WebServerComm.h` forward-declares `ModeManager` (complete in `WebServerComm.cpp`).
+- Deleted stale `.build/` (87 MB) sketch copies that double-counted telemetry keys in the TSH gate.
+- Fixed stale webpage gate rule: asserts `updateApPowerPolicy()` does NOT call `startOwnAP()` (U-111) and that `handle()` owns the gated restore.
+- Brief per-file/per-function headers + inline comments remade across all 20 firmware files.
+- Config.h `MODE_SPEED_SAVE_DEBOUNCE_MS` etc. unchanged; FW_VERSION bumped to 3.0.12.
+
 ## 3.0.9 (2026-12-10)
 - armBootAutoJoin: fall back to lastGoodSsid_ when storedSsid_ is empty, so the car returns to the last connected router on restart instead of dead-ending on its own AP.
 - Web page: Full screen toggle for mobile browsers.

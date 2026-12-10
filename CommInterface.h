@@ -1,18 +1,12 @@
 #pragma once
-
-// =====================================================================
-// Genum_4WD4M_CAR — multimode 4WD4M car firmware (ESP32 + L298N)
-// File: CommInterface.h — abstract command transport (comm_/auxComm_):
-//       read/write/send/connected contract for BT + WebServerComm
+// CommInterface.h - abstract command transport (comm_/auxComm_): the
+// read/write/send/connected contract shared by BluetoothComm and
+// WebServerComm. All commands are parsed in exactly one place:
+// ModeManager::handleCommand() (single command path, T-1).
 // Property of GENUM SOLUTIONS PVT. LTD.
-// =====================================================================
 #include <Arduino.h>
 #include <stddef.h>
 #include <stdint.h>
-
-// All commands (F/B/L/R/S, SPD<n>, #<n>, mode tokens, REQ_STATE) are parsed
-// in exactly one place: ModeManager::handleCommand(). No command-type enums
-// live here anymore (T-1 single command path).
 
 class CommInterface {
 public:

@@ -637,17 +637,38 @@ if (!/if\s*\(\s*!wifiEnabled_\s*\)\s*return;/.test(body)) {
   bad++;
 }
 
-// The beacon is the fallback when there is no router, so the policy still needs
-// the STA association state and must restore the beacon when the router is gone.
+// The beacon is the fallback when there is no router. Per U-111 the policy
+// must NOT call startOwnAP() itself: it runs EVERY loop pass, so an ungated
+// softAP retry there turns a failing AP into per-pass radio churn that
+// freezes loop() (the owner's "the car side freezes totally"). handle() owns
+// the restore with the AP_RETRY_INTERVAL_MS backoff + staBusy() guard. So the
+// policy must read the STA state and CLEAR the association stamp when it is
+// down, and handle() must carry the gated startOwnAP() restore.
 if (!/const bool staUp\s*=/.test(body)) {
   console.error("FAIL: the policy does not read the STA association state");
   bad++;
 }
-const staDown = /if\s*\(\s*!staUp\s*\)\s*\{([\s\S]*?)\n  \}/.exec(body);
-if (!staDown || !/startOwnAP\(\)/.test(staDown[1])) {
+if (!/if\s*\(\s*!staUp\s*\)/.test(body) || !/staConnectedAtMs_\s*=\s*0\s*;/.test(body)) {
   console.error(
-    "FAIL: losing the router does not restore the beacon — a car with no router " +
-      "and no hotspot could never be set up again",
+    "FAIL: losing the router does not clear the association stamp in the " +
+      "policy — a stale STA stamp would misreport the car as router-joined " +
+      "after the router is gone",
+  );
+  bad++;
+}
+if (/startOwnAP\s*\(\s*\)/.test(body)) {
+  console.error(
+    "FAIL: updateApPowerPolicy() calls startOwnAP() — this probe runs every " +
+      "loop pass, so an ungated softAP retry here is per-pass radio churn (U-111); " +
+      "handle() owns the gated restore",
+  );
+  bad++;
+}
+const apRestore = /if\s*\(\s*wifiEnabled_\s*&&\s*!apRunning_\s*&&\s*!apSuspended_[\s\S]*?startOwnAP\s*\(\s*\)/.test(fw);
+if (!apRestore) {
+  console.error(
+    "FAIL: handle() has no gated startOwnAP() restore when the AP is down — " +
+      "a car with no router and no hotspot could never be set up again",
   );
   bad++;
 }
