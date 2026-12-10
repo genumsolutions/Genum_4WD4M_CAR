@@ -859,6 +859,11 @@ private:
   // (not own AP) before it started. Used to keep isConnectedNow() honest during
   // the teardown so the failsafe does not reset held drive state mid-rejoin.
   bool rejoinFromRouter_ = false;
+  // Grace window: keep reporting "connected" for a short time after the last
+  // live link drops, so a transport switch (BT<->WiFi) or a brief reconnect
+  // does not fire onLinkLost() and wipe held drive state ("data resets to
+  // default"). Safety is preserved by the 2 s failsafe timeout on commands.
+  uint32_t lastLinkUpMs_ = 0;
   // U-95 Phase 2 (retry split): the retry's WiFi.disconnect() and
   // WiFi.begin() no longer share ONE handle() pass. The disconnect arms
   // this; the begin lands on the NEXT pass, with its own breadcrumb, so the

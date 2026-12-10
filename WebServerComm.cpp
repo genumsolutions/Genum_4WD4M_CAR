@@ -2288,8 +2288,18 @@ void WebServerComm::armBootAutoJoin() {
     FW_LOG("[WIFICFG] boot: adopted last-good router \"%s\" (no stored)\n",
            storedSsid_);
   }
+  // Fallback 2: if still empty, adopt the first saved router from the registry
+  // so a car that has saved routers but no active stored pair still returns to
+  // a network on restart ("last saved router" rule).
+  if (!storedSsid_[0] && savedRouterCount_ > 0 && savedRouterSsid_[0][0]) {
+    safe_strcpy(storedSsid_, savedRouterSsid_[0], sizeof(storedSsid_));
+    safe_strcpy(storedPass_, savedRouterPass_[0], sizeof(storedPass_));
+    hasStoredWifi_ = true;
+    FW_LOG("[WIFICFG] boot: adopted first saved router \"%s\" (no stored/last-good)\n",
+           storedSsid_);
+  }
   if (!storedSsid_[0]) {
-    FW_LOG_VERBOSE("[WIFICFG] boot: no last-switched router, staying on own hotspot\n");
+    FW_LOG("[WIFICFG] boot: no saved router found - staying on own hotspot\n");
     return;
   }
   hasStoredWifi_ = true;
@@ -3016,14 +3026,25 @@ bool WebServerComm::connected() {
   // WiFi.status()==WL_CONNECTED, which in AP-only sessions was always false —
   // correct for its ESP_SER dashboard, wrong as a link-loss signal for an
   // always-on layer.)
-  if (ws.connectedClients() > 0) return true;
-  if (WiFi.status() == WL_CONNECTED) return true;
+  bool live = false;
+  if (ws.connectedClients() > 0) live = true;
+  if (WiFi.status() == WL_CONNECTED) live = true;
   // A deliberate rejoin tears the STA down and rebuilds it; during that window
   // WiFi.status() is not WL_CONNECTED even though the car is still "linked"
   // from the user's point of view. Pretend connected so the failsafe does not
   // fire onLinkLost() and wipe held drive state ("data resets to default").
   if (rejoinFromRouter_ && (rejoinStep_ != REJOIN_STEP_IDLE || connectingPending_ ||
                             retryBeginPending_ || pendingRejoin_)) {
+    live = true;
+  }
+  if (live) {
+    lastLinkUpMs_ = millis();
+    return true;
+  }
+  // Grace window: a transient drop (transport switch, brief reconnect) must not
+  // immediately wipe held drive state. Safety is still enforced by the 2 s
+  // failsafe timeout on commands.
+  if (lastLinkUpMs_ != 0 && (millis() - lastLinkUpMs_) < 2000ul) {
     return true;
   }
   return false;

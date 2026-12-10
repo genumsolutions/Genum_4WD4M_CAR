@@ -560,6 +560,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
     <b>Turn the phone to landscape</b>
     <span>This control page only runs in landscape. Rotate the device and it
       comes back on its own &#8212; nothing has to be reloaded.</span>
+    <button type='button' onclick='toggleFs()' style='height:46px;padding:0 16px;border-radius:6px;border:1px solid #555;background:#222;color:#fff;font-size:13px;font-weight:600;cursor:pointer'>Full screen</button>
   </div>
   <div class='frame'>
     <h1>4WD4M Car</h1>
