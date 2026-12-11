@@ -1682,6 +1682,11 @@ void WebServerComm::resumeAP() {
 
 uint8_t WebServerComm::apStationCount() { return WiFi.softAPgetStationNum(); }
 
+bool WebServerComm::staJoinInProgress() const {
+  return connectingPending_ || retryBeginPending_ || pendingRejoin_ ||
+         rejoinStep_ != REJOIN_STEP_IDLE || giveUpStep_ != GIVEUP_IDLE;
+}
+
 bool WebServerComm::apStationPresent() {
   if (!apRunning_) return false;
   // Ask the driver when the heap can afford it: the AP event flag alone goes
@@ -1765,21 +1770,28 @@ void WebServerComm::handle() {
   // alloc timer, type=9" follows, and the car panics with LoadProhibited
   // (3.0.16, crash=6, phase 'wifi-scan'). Below the floor the car therefore
   // makes NO Wi-Fi API call at all - the beacon needs no heap and stays up.
-  const bool wifiApiOk = (ESP.getFreeHeap() >= WIFI_API_HEAP_FLOOR_BYTES);
-  static bool wifiApiQuietLogged = false;
-  if (!wifiApiOk && !wifiApiQuietLogged) {
-    wifiApiQuietLogged = true;
+  // Hysteresis: enter below WIFI_API_HEAP_FLOOR_BYTES, leave only above
+  // WIFI_API_HEAP_RESUME_BYTES. Without the band the heap bouncing
+  // 20.2<->22.7 kB (BT advertise cycling) produced 432 frozen/resumed pairs
+  // in one device test and re-parked/reopened the serving stack every pass.
+  static bool wifiApiFrozen = false;
+  const unsigned freeHeapNow = ESP.getFreeHeap();
+  if (!wifiApiFrozen && freeHeapNow < WIFI_API_HEAP_FLOOR_BYTES) {
+    wifiApiFrozen = true;
     FW_LOG("[WIFI] API frozen: free=%u < floor=%u (beacon only until heap returns)\n",
-           static_cast<unsigned>(ESP.getFreeHeap()),
-           static_cast<unsigned>(WIFI_API_HEAP_FLOOR_BYTES));
+           freeHeapNow, static_cast<unsigned>(WIFI_API_HEAP_FLOOR_BYTES));
     // Freeing the serving stack buys ~7 kB (19.9 kB -> 27.4 kB); with the AP
     // suspended while Bluetooth runs this path is a last-resort guard only.
     parkServingForBt();
-  } else if (wifiApiOk && wifiApiQuietLogged) {
-    wifiApiQuietLogged = false;
-    FW_LOG("[WIFI] API resumed: free=%u\n",
-           static_cast<unsigned>(ESP.getFreeHeap()));
+  } else if (wifiApiFrozen && freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES) {
+    wifiApiFrozen = false;
+    FW_LOG("[WIFI] API resumed: free=%u\n", freeHeapNow);
+    // The park above (or suspendAP) stopped the listeners; bring serving
+    // back on this same edge, or the page/WS stay dead until some other
+    // path happens to restore them.
+    if (servingParked_ && !apSuspended_) restoreServingAfterBt();
   }
+  const bool wifiApiOk = !wifiApiFrozen;
 
   if (wifiApiOk && serverRunning) server.handleClient();
 

@@ -2,6 +2,26 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.19 (2026-12-12)
+
+Three faults from the 3.0.18 device test, all fixed:
+
+- **Bluetooth connects while the phone is on the car's hotspot.** A merely
+  associated station counted as "Wi-Fi owns the link", so `btComm.stop()` ran
+  and SPP could not be opened at all. A station now counts only when
+  Bluetooth has no client of its own; a live WS session still wins outright.
+- **External router joined properly.** BT could start mid-join (only the boot
+  join held it), dropping the heap under the 32 kB STA floor; the step machine
+  froze and was abandoned after 4 s. Bluetooth is now held for ANY join in
+  progress (`staJoinInProgress()`), and a router join outranks a BT client.
+- **Quiet zone no longer flaps** (432 frozen/resumed pairs in one test):
+  hysteresis - freeze below 22 kB, resume at 23 kB, and serving is restored
+  on the resume edge in the same pass.
+- `[CMD]` serial trace for LINK/ROUTERS/WIFICFG/FACTORY/TIME/LOG lines, so a
+  log alone proves whether Reset car / router commands ever reached the car
+  (the 3.0.18 test had zero FACTORY lines after a Reset-car tap).
+- `FW_VERSION` 3.0.18 -> **3.0.19**.
+
 ## 3.0.18 (2026-12-12)
 
 - **Wi-Fi now connects the second time.** `markClientDropped()` (the handler for

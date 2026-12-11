@@ -172,6 +172,17 @@ void setup() {
       modeManager.sendState();
       return true;
     }
+    // Receipt trace for provisioning/system lines only (drive verbs are far
+    // too frequent to log): answers "did the car ever see FACTORY;RESET /
+    // ROUTERS;USE" from the serial log alone. The 2026-12-12 device test had
+    // zero FACTORY lines although the user tapped Reset car - either the app
+    // never sent it or the serving stack was parked when it arrived.
+    if (strncasecmp(cmd, "LINK", 4) == 0 || strncasecmp(cmd, "ROUTERS", 7) == 0 ||
+        strncasecmp(cmd, "WIFICFG", 7) == 0 ||
+        strncasecmp(cmd, "FACTORY", 7) == 0 || strncasecmp(cmd, "TIME", 4) == 0 ||
+        strncasecmp(cmd, "LOG", 3) == 0) {
+      Serial.printf("[CMD] %s\n", cmd);
+    }
     const bool isRouterCmd = webServerComm.handleRouterCommand(cmd);
     const bool isWifiCmd = webServerComm.handleWifiConfigCommand(cmd);
 
@@ -318,12 +329,18 @@ static void arbitrateLinkOwnership() {
     return;
   }
 
-  // An associated station counts as a live Wi-Fi client: the phone is on the
-  // hotspot and its page/WS request follows. The flag comes from the AP event,
-  // so this check costs no Wi-Fi API call while the heap is starved by BT.
-  const bool wifiLive = webServerComm.hasWsClients() ||
-                        webServerComm.apStationPresent();
+  // Liveness, tightened 2026-12-12 after the device test: a phone merely
+  // ASSOCIATED to the hotspot (station present, no page/WS yet) must not park
+  // Bluetooth - the owner's "BT does not connect while the phone is on the
+  // car's Wi-Fi" was exactly this: btComm.stop() ran on association, before
+  // the app could ever open SPP. A station only counts when Bluetooth has no
+  // client of its own (idle-car preemption), and an in-progress router join
+  // outranks a BT client outright because BT's ~104 kB starves the join
+  // below the 32 kB STA floor ("router displays but does not join").
   const bool btLive = btUp && btComm.connected();
+  const bool wifiLive = webServerComm.hasWsClients() ||
+                        webServerComm.staJoinInProgress() ||
+                        (webServerComm.apStationPresent() && !btLive);
   const unsigned long now = millis();
 
   if (wifiLive || btLive) linkIdleSinceMs = 0;
@@ -452,9 +469,12 @@ void loop() {
       TRANSPORT_POWER_EXIT_CRITICAL();
     }
 
-    // Hold classic BT until the boot router join's first attempt resolves:
-    // starting it mid-join drops the heap under the 32 kB STA floor.
-    if (shouldStartBt && webServerComm.bootJoinBusy()) {
+    // Hold classic BT until the boot router join's first attempt resolves,
+    // AND for any later router join/retry: starting it mid-join drops the
+    // heap under the 32 kB STA floor and the step machine is silently
+    // abandoned (seen on hardware 2026-12-12).
+    if (shouldStartBt && (webServerComm.bootJoinBusy() ||
+                            webServerComm.staJoinInProgress())) {
       shouldStartBt = false;
     }
 

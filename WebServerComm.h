@@ -73,6 +73,14 @@ class ModeManager;
 // always served the page, so it must stay fully operational.
 #define WIFI_API_HEAP_FLOOR_BYTES 22000ul
 
+// Quiet-zone exit threshold (enter below the floor above). The band must be
+// NARROW: with both radios up and nobody connected the car idles at ~23.3 kB,
+// so an exit 3 kB above the enter line would latch the zone shut forever and
+// the page could never be served to a phone that just joined the hotspot.
+// +1 kB still stops the measured flap (heap bouncing 20.2<->22.7 kB hundreds
+// of times while BT advertisers cycled) without wedging the idle state.
+#define WIFI_API_HEAP_RESUME_BYTES 23000ul
+
 // While Bluetooth owns the link, the HTTP server / WebSocket / mDNS are
 // parked and the beacon is kept. The phone still sees the SSID; the moment a
 // station associates, the AP event drops Bluetooth and serving comes back.
@@ -134,6 +142,15 @@ public:
   // Once the first attempt resolves this returns false and BT may start;
   // later retries are already deferred by switchRadioMayRun().
   bool bootJoinBusy() const;
+
+  // True while ANY router (re)join is using the radio: a rejoin step machine
+  // is running, an STA attempt is in flight, a retry is pending, or the
+  // give-up teardown is walking back to AP-only. Classic BT (~104 kB) must
+  // not start or stay up then: it drops the free heap under the 32 kB STA
+  // floor, freezes the rejoin step machine (wifiApiOk false) and the join is
+  // abandoned after SWITCH_HEAP_DEFER_MAX_MS with no retry left (seen on
+  // hardware 2026-12-12: "external router displays properly but not working").
+  bool staJoinInProgress() const;
 
   // True only while :80/:81 actually serve (not page-off, not AP-parked).
   bool pageServerIsOn() const { return !pageOff_ && !apSuspended_; }
