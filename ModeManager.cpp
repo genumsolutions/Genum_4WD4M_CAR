@@ -113,7 +113,9 @@ ModeManager::LinkInfo ModeManager::currentLink() const {
   }
   if (wsClients) return {"WiFi", "WebServer", true};
   if (btUp) return {"Bluetooth", "SPP", true};
-  if (staJoined) return {"WiFi", "WiFi", true};
+  // An associated STA with no app client is NOT a live control link: the OLED
+  // must not freeze on the router and hide Bluetooth. Show the idle screen.
+  (void)staJoined;
   if (ws && (ws->apBroadcastId()[0] != '\0')) return {"None", "AP ready", false};
   return {"None", "--", false};
 }
@@ -366,6 +368,7 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
       else if (c == 'R') { if (motor_) motor_->drive(Action::RIGHT, speed_); snprintf(statusText_, STATUS_TEXT_LEN, "Right"); }
       else if (c == 'S') {
         if (motor_) motor_->drive(Action::STOP, 0);
+        flushModeSpeedPersistNow();
         snprintf(statusText_, STATUS_TEXT_LEN, "Stopped");
 
         if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), modeToString(currentMode_), extraInfo_);
@@ -402,6 +405,7 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
     if (val == 0) {
 
       if (motor_) motor_->drive(Action::STOP, 0);
+      flushModeSpeedPersistNow();
       snprintf(statusText_, STATUS_TEXT_LEN, "Stopped");
       if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), modeToString(currentMode_), extraInfo_);
       return;
@@ -582,6 +586,7 @@ void ModeManager::checkFailsafe() {
       lastOledStatus_[STATUS_TEXT_LEN - 1] = '\0';
       lastOledMs_ = now;
     }
+    sendState();
     return;
   }
   if (readyDisplayed_) return;
@@ -690,7 +695,16 @@ void ModeManager::resetHeldDriveState() {
 }
 
 void ModeManager::onLinkLost() {
-  resetHeldDriveState();
+  // Safe-stop the motors, but KEEP speed_. Resetting it here made the app come
+  // back at MIN_SPEED after every disconnect, and the pending NVS flush then
+  // saved that minimum over the speed the user had actually set.
+  if (motor_ && !registryFor(currentMode_).runsAutonomous) {
+    motor_->drive(Action::STOP, 0);
+  }
+  failsafeActive_ = false;
+  readyDisplayed_ = false;
+  lastCommandTimeMs_ = nowFn_();
+  flushModeSpeedPersistNow();
   snprintf(statusText_, STATUS_TEXT_LEN, "Disconnected");
 
   if (oled_) {
@@ -733,6 +747,16 @@ void ModeManager::flushModeSpeedPersistIfDue() {
     pendingModeSpeedSave_ = false;
     modeSpeedSaveMs_ = now;
   }
+}
+
+// Commit a pending speed NOW (stop / link loss). The 1 s debounce is there to
+// coalesce slider drags; without this, a quick power cycle after setting the
+// speed could lose it.
+void ModeManager::flushModeSpeedPersistNow() {
+  if (!pendingModeSpeedSave_) return;
+  saveBootState(static_cast<uint8_t>(currentMode_), speed_);
+  pendingModeSpeedSave_ = false;
+  modeSpeedSaveMs_ = nowFn_();
 }
 
 // Restore the last drive mode + speed from NVS at boot (inv.19).

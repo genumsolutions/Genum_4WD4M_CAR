@@ -97,22 +97,49 @@ void Oled_1_3::setExclusiveMode(bool exclusive) {
 }
 
 bool Oled_1_3::advanceRotationPhases(uint32_t nowMs) {
-
-  const bool bothOn = wifiOn && btOn;
-  const bool prevRotate = rotatePhase;
-
-  if (bothOn) {
-    if (nowMs - lastRotateMs >= ROTATE_INTERVAL_MS) {
-      rotatePhase = !rotatePhase;
-      lastRotateMs = nowMs;
+  // One transport on: its frame is the only one, so no flipping.
+  if (!wifiOn && !btOn) {
+    rotatePhase = false;
+    return false;
+  }
+  if (!btOn) {
+    if (!rotatePhase) {
+      rotatePhase = true;
+      return true;
     }
-  } else {
-
-    rotatePhase = wifiOn;
-    lastRotateMs = nowMs;
+    return false;
+  }
+  if (!wifiOn) {
+    if (rotatePhase) {
+      rotatePhase = false;
+      return true;
+    }
+    return false;
   }
 
-  return (rotatePhase != prevRotate);
+  // A live app link OWNS the last two rows: while Bluetooth is connected the
+  // WiFi frame must not flip in (and vice versa). This is the "stop the other
+  // one blinking when connected to one" rule.
+  if (linkConnected) {
+    const bool both = (strcmp(linkMethodBuf, "Parallel") == 0);
+    const bool wantWifi = both ? true : (strcmp(linkMethodBuf, "WiFi") == 0);
+    lastRotateMs = nowMs;  // restart the interval when the link ends
+    if (rotatePhase != wantWifi) {
+      rotatePhase = wantWifi;
+      return true;
+    }
+    return false;
+  }
+
+  // Idle: alternate Bluetooth and WiFi frames once a second.
+  if (lastRotateMs == 0) {
+    lastRotateMs = nowMs;
+    return false;
+  }
+  if (nowMs - lastRotateMs < ROTATE_INTERVAL_MS) return false;
+  lastRotateMs = nowMs;
+  rotatePhase = !rotatePhase;
+  return true;
 }
 
 void Oled_1_3::tick() {
@@ -318,13 +345,14 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
     }
     u8g2->drawStr(leftX, lineBaseline[2], line3);
     u8g2->drawStr(leftX, lineBaseline[3], line4);
-  } else if (!exclusiveMode) {
-    if (rotatePhase) {
-
+  } else {
+    // Idle / STA-only: alternate the two transport frames. The connected
+    // transport (if any) is held above, so the other one never blinks in.
+    const bool showWifi = (wifiOn && btOn) ? rotatePhase : wifiOn;
+    if (showWifi) {
       snprintf(line3, sizeof(line3), "WiFi : %s", ssidText);
       snprintf(line4, sizeof(line4), "IP : %s", ipText);
     } else {
-
       snprintf(line3, sizeof(line3), "Bluetooth : %s", BT_SPP_NAME);
       snprintf(line4, sizeof(line4), "Type : SPP");
     }

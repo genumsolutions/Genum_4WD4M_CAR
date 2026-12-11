@@ -2,6 +2,122 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.18 (2026-12-12)
+
+- **Wi-Fi now connects the second time.** `markClientDropped()` (the handler for
+  `LINK;DROP`, which the app sends on every handoff) called `ws.close()`, and
+  that ends the WebSocket TCP listener on :81. `serverRunning` stayed true, so
+  `resumeAP()`'s `if (!serverRunning)` never re-opened it: the page kept loading
+  on :80 while every later Wi-Fi connect failed on :81 - the owner's "Wi-Fi
+  connects the first time, not the second". It now disconnects the clients and
+  leaves the listener alone.
+- The AP re-open line now reports the truth it claims:
+  `own AP re-opened ... (ap=1 ip=... http=1 wsClients=0 free=...)`.
+- `apStationPresent()` asks the driver (`softAPgetStationNum`) whenever the heap
+  can afford the call, instead of trusting the AP event flag - the flag goes
+  stale when a station leaves during a suspend, and a stale "someone is on the
+  hotspot" verdict hands the link to Wi-Fi permanently.
+- `FW_VERSION` 3.0.17 -> **3.0.18**.
+
+## 3.0.17 (2026-12-12)
+
+- **Crash fixed: Bluetooth + own AP cannot both serve (PANIC, `crash=6`).** A
+  device test left the car at 19.6 kB free with Bluetooth attached and the AP
+  serving; esp_wifi then spammed `failed to post wifi task`, failed
+  `fail to alloc timer, type=9`, and panicked with LoadProhibited
+  (`EXCCAUSE 0x1c`, backtrace in `core 1`, phase `wifi-scan`). Classic BT costs
+  ~104 kB and the softAP ~58 kB, so the two radios plus the page stack do not
+  fit in 320 kB. The car is now honest about it: **one radio at a time.**
+  Bluetooth owning the link suspends the hotspot (frees ~58 kB); the hotspot,
+  HTTP server, WS and mDNS come back the moment Bluetooth lets go, including
+  the app's explicit `LINK;DROP;BT` (which now resumes the AP immediately
+  instead of waiting for the idle hold).
+- **Wi-Fi driver quiet zone.** Below `WIFI_API_HEAP_FLOOR_BYTES` (22 kB, just
+  above the 19.6 kB the panic was measured at) the car makes no Wi-Fi API call
+  at all - no scan, no AP health poll, no STA retry, no status build. The
+  beacon needs no heap, so the car stays discoverable while the heap recovers.
+- **An associated station counts as a live Wi-Fi client** (from the AP event,
+  so the check costs no Wi-Fi API call). A phone that joins the hotspot wins
+  the arbitration and Bluetooth is stopped, which is faster than waiting for a
+  WS handshake.
+- `tools/flash-clean.sh` erases NVS (0x9000, 0x5000) on every flash, so a
+  flashed car always boots at defaults: no saved routers, default mode and
+  speed, no remembered telemetry, `crash=0`.
+- `FW_VERSION` 3.0.16 -> **3.0.17**.
+
+## 3.0.16 (2026-12-12)
+
+- **Wi-Fi can now take over from Bluetooth.** While Bluetooth owned the link,
+  arbitration called `suspendAP()`, which switched the car's own hotspot OFF.
+  The phone then had no SSID to join, and the SPP socket often stayed attached,
+  so `resumeAP()` never ran — the "Wi-Fi reconnect does not work" report. The
+  beacon AND web server now stay up while Bluetooth is live; a Wi-Fi client
+  that connects wins the next arbitration pass and stops Bluetooth (`btComm.stop()`
+  frees the ~100 kB).
+- `FW_VERSION` 3.0.15 -> **3.0.16**.
+
+## 3.0.15 (2026-12-11)
+
+- **Wi-Fi comes back after a Bluetooth session.** `suspendAP()` stops the
+  SoftAP with `softAPdisconnect(true)`, but `resumeAP()` only restarted the web
+  server, so the car had no hotspot to reconnect to afterwards. `resumeAP()`
+  now restores `WIFI_AP_STA` and calls `startOwnAP()` (mDNS included).
+- **OLED transport rows rotate again while idle.** `Bluetooth : <name>` /
+  `Type : SPP` and `WiFi : <ssid>` / `IP : <ip>` alternate every 1 s. While a
+  link is live, that link's frame is held and the other method does not blink
+  in. One transport toggled off pins its frame instead of rotating.
+- **Mobile web page layout fixed.** On a phone in landscape the two 210 px
+  data rails left too little room between them: the two 3-button pads
+  overflowed, pushed the right stats off-screen, and the page was unusable.
+  At `max-width:1000px` the rails tighten to 108 px, the tiles shrink, and the
+  header compacts - BOTH d-pads stay, per the owner ("keep 2 d pads like before
+  to both cars"); an earlier one-centred-pad cut was reverted. Wider screens
+  keep the same two-pad deck. Verified at 800×360 and 1600×716. Before/after
+  images and the breakpoint are documented in `TRACKS/page-layout/README.md`.
+- **Last speed survives a disconnect/restart.** `onLinkLost()` no longer resets
+  `speed_` to `MIN_SPEED`; a pending mode/speed save is committed immediately
+  on STOP and on link loss, so a quick power cycle cannot restore the minimum
+  over the value the user set.
+- `FW_VERSION` 3.0.14 -> **3.0.15**.
+
+## 3.0.14 (2026-12-11)
+
+- **Boot crash loop fixed (core-0 abort, phase `bt-write`, ~25 s uptime).** Decoded
+  the backtrace to `lock_init_generic` -> `xQueueCreateMutex` returning NULL on the
+  tcpip thread: mDNS logged an error while the heap was starved. The starvation
+  was our own: `sendState()` wrote to Bluetooth with no SPP client attached, and
+  the core's TX task blocks on `SPP_CONNECTED`, so up to 32 malloc'd STATE frames
+  (~22 kB) piled up in the TX ring. `BluetoothComm::write()` now returns 0 when
+  `SerialBT.hasClient()` is false, so a clientless link never queues.
+- **Boot join now runs before classic Bluetooth.** `bootJoinBusy()` holds BT while
+  the boot auto-join's FIRST attempt (probe scan or STA connect) is in flight;
+  classic BT costs ~100 kB and starting it mid-join drops the heap below the
+  32 kB `STA_RETRY_HEAP_FLOOR_BYTES` that exists to prevent this crash. BT starts
+  as soon as that first attempt resolves; later retries stay heap-gated.
+- Removed the `switchRadioMayRun()` `bootJoinPending_` bypass that defeated that
+  floor, and restored the "router not in range -> stay on own hotspot" fallback.
+- Pre-initialise the VFS/UART stdout lock in `setup()` so a later first stdio
+  write on another task cannot abort on a lazy mutex allocation.
+- **OLED no longer blinks or sticks to the router.** The 1 s Bluetooth/Wi-Fi
+  page flip is gone; the idle rows show `Bluetooth : <name>` and `WiFi : <ssid>`
+  together. A STA association with no app client is no longer reported as a
+  live link, so the panel does not freeze on the router while Bluetooth is
+  reachable.
+- **`FACTORY;RESET` now restarts the car.** It wipes NVS, resets RAM state, sends
+  `FACTORY;CLEARED`, then reboots after 1.5 s so the next boot is a true default.
+  The app's Danger-zone `Reset car` triggers it.
+- **One-shot clean slate for this flash.** On the first boot of 3.0.14 the
+  `botcfg` namespace is erased (routers, toggles, mode/speed, page state,
+  counters), so the car starts at defaults. The marker lives in `botmeta`, so
+  it runs once and `FACTORY;RESET` does not retrigger it.
+- `FW_VERSION` 3.0.13 -> **3.0.14**.
+
+## 3.0.13 (2026-12-11)
+
+- Send one STATE on the reconnect edge, in addition to the link-loss frame.
+- Boot reachability scan falls back to `rejoinNetwork()` when inconclusive.
+- (Superseded by 3.0.14: the `switchRadioMayRun()` boot bypass was unsafe.)
+
 ## 3.0.12 (2026-12-11)
 
 - Compile cleanup: stripped ~4,200 essay comment lines (string-aware parser, every string/char literal verified byte-identical before/after); `WebPage.h` raw string kept byte-identical.

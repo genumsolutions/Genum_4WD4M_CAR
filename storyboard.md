@@ -145,6 +145,12 @@ state:
 | Bluetooth only   | the Bluetooth frame only                                    |
 | Wi-Fi only       | the Wi-Fi frame only                                        |
 
+> 3.0.15: the frames rotate again while idle, but a LIVE link holds its own
+> frame — Bluetooth connected means the Bluetooth frame stays put, and the
+> Wi-Fi frame does not blink in (and vice versa). A STA-only association with
+> no app client is still NOT a live link, so the panel does not freeze on the
+> router.
+
 Both frames are two rows:
 
 ```
@@ -169,5 +175,6 @@ Bluetooth frame              Wi-Fi frame
 - A live RELAY (Internet) link is a third transport the toggles do not name, so
   it keeps its own pinned `Internet : <type>` / `IP : <ip>` frame.
 
-`Oled_1_3::tick()` (U-107b) drives the rotation every loop, so an idle car with
-a constant `extraInfo` no longer freezes on one frame.
+`Oled_1_3::tick()` calls `advanceRotationPhases()` every loop; it flips the
+phase at `ROTATE_INTERVAL_MS` only while idle, and pins the phase to the live
+link's method while a client is attached.

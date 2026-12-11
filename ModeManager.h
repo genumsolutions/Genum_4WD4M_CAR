@@ -174,6 +174,7 @@ private:
   // Debounced NVS mode/speed persistence (flush once per loop).
   void scheduleModeSpeedPersist();
   void flushModeSpeedPersistIfDue();
+  void flushModeSpeedPersistNow();
   bool pendingModeSpeedSave_;
   uint32_t modeSpeedSaveMs_;
   static constexpr unsigned long MODE_SPEED_SAVE_DEBOUNCE_MS = 1000;

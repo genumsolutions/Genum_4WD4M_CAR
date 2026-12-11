@@ -42,7 +42,7 @@ R"rawliteral(
     /* S-16 (owner 2026-11-26): the crosses sat in the middle of the stage, out of
        thumb reach while holding the phone at the ends. Each pad owns its half and
        sits at that half's outer edge; buttons keep their size. */
-    .pads{display:flex;flex:1;min-height:0;width:100%;align-items:stretch;justify-content:space-between;gap:clamp(6px,2vw,18px);padding:0 clamp(2px,2vw,18px);box-sizing:border-box}
+    .pads{display:flex;flex:1;min-width:0;min-height:0;width:100%;align-items:stretch;justify-content:center;gap:clamp(12px,4vw,64px);padding:0;box-sizing:border-box}
     .pad{display:flex;flex-direction:column;flex:1;min-width:0;max-width:430px;align-items:stretch}
     /* The 4WD4M twin is present but INERT, exactly like enabledZones(false) in
        the app: one full cross on the left, a second pad drawn so the layout
@@ -89,7 +89,7 @@ R"rawliteral(
            and ellipsise so every value stays inside the pane. */
         .side span{display:block;line-height:1.18;min-width:0;max-width:100%;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
         .side b{display:inline;color:#fff;font-weight:600;max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}
-        .controls{justify-content:center;align-items:center;padding:2px 0}
+        .controls{flex:1;min-width:0;justify-content:center;align-items:center;padding:2px 0}
         .row{flex:1;width:100%;margin:2px 0;align-items:stretch}
         .speed-row{flex:0 0 auto;margin:4px 0 2px}
         /* S-15: smaller max width per tile so two pads fit the middle band on a
@@ -100,6 +100,27 @@ R"rawliteral(
         .range-wrap .val{min-width:38px;font-size:13px;font-weight:700}
         .range-wrap .lim{font-size:10px;color:#888}
         .small{font-size:9px;color:#888;margin-top:1px}
+        #fsbtn{flex:0 0 auto;height:38px;padding:0 8px;border-radius:6px;border:1px solid #555;background:#222;color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+      }
+/* Phone landscape: the flanking columns were 210px each, so two 3-button
+   pads could not fit between them and the right stats were pushed off-screen.
+   Tighten the rails, show ONE centred pad (the second pad is inert anyway),
+   and compact the header so everything fits a ~800x360 viewport. */
+@media (orientation:landscape) and (max-width:1000px){
+        h1{font-size:12px;margin:1px 0 0}
+        .frame{padding:2px 4px}
+        .top-selects{gap:4px;margin:3px 0 2px}
+        select{height:34px;font-size:12px;padding:0 6px}
+        #fsbtn{height:34px;font-size:11px;padding:0 7px}
+        .stage{height:calc(100dvh - 82px);gap:4px}
+        .side{flex:0 0 108px;max-width:108px;font-size:9px;line-height:1.15;gap:2px;padding:0 1px}
+        .side span{line-height:1.15}
+        /* Keep BOTH d-pads (owner: the 4WD4M page must mirror the dual deck).
+           Tight rails + smaller tiles let the two crosses share the middle. */
+        .pads{justify-content:center;gap:8px;padding:0}
+        .pad{max-width:280px;flex:1 1 0;min-width:0}
+        .btn{max-width:96px;font-size:12px;margin:1px;border-radius:12px}
+        .small{font-size:8.5px;margin-top:1px}
       }
 @media (orientation:portrait){
         /* The rotate notice is the whole portrait page. */
@@ -540,7 +561,7 @@ R"rawliteral(
   <div class='frame'>
     <h1>4WD4M Car</h1>
     <div class='top-selects'>
-      <button id='fsbtn' type='button' onclick='toggleFs()' style='flex:0 0 auto;height:46px;padding:0 10px;border-radius:6px;border:1px solid #555;background:#222;color:#fff;font-size:13px;font-weight:600;cursor:pointer'>Full screen</button>
+      <button id='fsbtn' type='button' onclick='toggleFs()'>Full screen</button>
       <select id='m'>
         <!-- F-57: the first option is the "car has not told us yet" state and is
              what the page shows until the car reports. The old page hardcoded

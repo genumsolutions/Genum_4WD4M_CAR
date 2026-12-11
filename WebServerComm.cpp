@@ -21,6 +21,11 @@ static_assert(LOOP_TASK_WDT_TIMEOUT_MS - HTTP_BODY_BUDGET_MS >= 1000ul,
 
 WebServerComm* WebServerComm::instanceForWs = nullptr;
 
+// Set by the AP event handler, so the arbitration loop can learn "a phone is
+// on the hotspot" without calling into the Wi-Fi driver while the heap is too
+// low for that call to survive (see WIFI_API_HEAP_FLOOR_BYTES).
+static volatile bool g_apStationSeen = false;
+
 void WebServerComm::boardIdHex(char* out, size_t outLen) {
   if (!out || outLen == 0) return;
   uint64_t mac = ESP.getEfuseMac();
@@ -992,6 +997,8 @@ void WebServerComm::serviceBootReachabilityScan() {
     rejoinNetwork();
   } else {
 
+    // Not in range: stay on the own hotspot instead of burning the first
+    // connect window on a router that is not there. Bluetooth may start now.
     FW_LOG("[WIFICFG] boot: \"%s\" not in range - staying on own hotspot\n",
            storedSsid_);
 
@@ -1105,6 +1112,18 @@ void WebServerComm::startOwnAP() {
   WiFi.setSleep(false);
   String apName = String(WIFI_AP_NAME);
 
+  static bool apEventsHooked = false;
+  if (!apEventsHooked) {
+    apEventsHooked = true;
+    WiFi.onEvent([](WiFiEvent_t event) {
+      if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
+        g_apStationSeen = true;
+      } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+        g_apStationSeen = false;
+      }
+    });
+  }
+
   const IPAddress apIp(192, 168, 245, 1);
 
   if (WiFi.softAPIP() != apIp) {
@@ -1141,7 +1160,9 @@ void WebServerComm::startOwnAP() {
 
   heapWaterfall(HEAPW_STAGE_AP);
 
-  startMdns();
+  // While Bluetooth owns the link the mDNS responder is parked with the rest
+  // of the serving stack; restoreServingAfterBt() publishes it later.
+  if (!servingParked_) startMdns();
   Serial.print("Own AP active: ");
   Serial.println(apName);
 }
@@ -1260,6 +1281,20 @@ void WebServerComm::updateApPowerPolicy() {
   if (staConnectedAtMs_ == 0) staConnectedAtMs_ = millis();
 }
 
+// True only while the boot auto-join still needs the radio for its FIRST
+// attempt (probe scan, rejoin step machine, or the first STA connect). This is
+// deliberately FALSE once that attempt has resolved: the capped retries are
+// then handled by switchRadioMayRun()'s 32 kB floor, so Bluetooth can come up
+// instead of being held off for the whole retry budget.
+bool WebServerComm::bootJoinBusy() const {
+  // Deliberately independent of bootJoinPending_: that flag is cleared by the
+  // 15 s OLED quiet timer, and this hold must not lapse while the first
+  // association is still in flight.
+  if (!bootAutojoin_ || !hasStoredWifi_) return false;
+  return bootScanArmed_ || bootScanKicked_ ||
+         rejoinStep_ != REJOIN_STEP_IDLE || connectingPending_;
+}
+
 bool WebServerComm::switchRadioMayRun() {
   if (ESP.getFreeHeap() >= STA_RETRY_HEAP_FLOOR_BYTES) {
     if (switchDeferStreak_) {
@@ -1370,8 +1405,10 @@ bool WebServerComm::staBusy() const {
 }
 
 void WebServerComm::markClientDropped() {
-
-  ws.close();
+  // Disconnect the clients, NEVER the listener. ws.close() ends the TCP
+  // listener on :81, and because serverRunning stays true nothing ever opened
+  // it again - the page kept loading on :80 while every later Wi-Fi connect
+  // failed. That is the owner's "Wi-Fi connects the first time, not the second".
   ws.disconnect();
   Serial.println("[LINK] Wi-Fi app disconnect acknowledged");
 }
@@ -1595,6 +1632,7 @@ int WebServerComm::linkCapCode() const {
 void WebServerComm::suspendAP() {
   if (apSuspended_) return;
   apSuspended_ = true;
+  servingParked_ = true;
   if (serverRunning) {
     server.stop();
     serverRunning = false;
@@ -1615,6 +1653,16 @@ void WebServerComm::suspendAP() {
 void WebServerComm::resumeAP() {
   if (!apSuspended_) return;
   apSuspended_ = false;
+  servingParked_ = false;
+
+  // suspendAP() called WiFi.softAPdisconnect(true), which really stops the
+  // hotspot (and drops the mode to STA). Re-opening only the web server left
+  // the car with no Wi-Fi to reconnect to after a Bluetooth session. Put the
+  // AP back before serving; startOwnAP() re-advertises mDNS too.
+  if (wifiEnabled_) {
+    WiFi.mode(WIFI_AP_STA);
+    startOwnAP();
+  }
 
   lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
   if (!serverRunning) {
@@ -1622,10 +1670,58 @@ void WebServerComm::resumeAP() {
     serverRunning = true;
     ws.begin();
   }
-  Serial.println("[LINK] own AP re-opened - both links offered again");
+  // One line that answers "did the re-open really happen": the second Wi-Fi
+  // connect fails if the beacon, the HTTP listener or the WS listener did not
+  // come back, and the three are indistinguishable from the phone.
+  Serial.printf("[LINK] own AP re-opened - both links offered again "
+                "(ap=%d ip=%s http=%d wsClients=%d free=%u)\n",
+                apIsUp() ? 1 : 0, WiFi.softAPIP().toString().c_str(),
+                serverRunning ? 1 : 0, (int)ws.connectedClients(),
+                static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 uint8_t WebServerComm::apStationCount() { return WiFi.softAPgetStationNum(); }
+
+bool WebServerComm::apStationPresent() {
+  if (!apRunning_) return false;
+  // Ask the driver when the heap can afford it: the AP event flag alone goes
+  // stale when a station disappears while the AP is being suspended, and a
+  // stale "someone is on the hotspot" verdict then steals the link from
+  // Bluetooth for good (the owner's "connects once, then never again").
+  if (ESP.getFreeHeap() >= WIFI_API_HEAP_FLOOR_BYTES) {
+    return WiFi.softAPgetStationNum() > 0;
+  }
+  return g_apStationSeen;
+}
+
+void WebServerComm::parkServingForBt() {
+  if (servingParked_) return;
+  servingParked_ = true;
+  if (serverRunning) {
+    server.stop();
+    serverRunning = false;
+  }
+  ws.close();
+  ws.disconnect();
+  stopMdns();
+  Serial.printf("[LINK] BT live - HTTP/WS/mDNS parked, beacon kept (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void WebServerComm::restoreServingAfterBt() {
+  if (!servingParked_) return;
+  servingParked_ = false;
+  if (!wifiEnabled_ || apSuspended_) return;
+  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
+  if (!serverRunning) {
+    server.begin();
+    serverRunning = true;
+    ws.begin();
+  }
+  if (!mdnsRunning_ && !mdnsPending_) startMdns();
+  Serial.printf("[LINK] serving restored - page/WS back up (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
 
 bool WebServerComm::apIsUp() { return WiFi.softAPIP() != IPAddress(0, 0, 0, 0); }
 
@@ -1663,12 +1759,34 @@ void WebServerComm::joinedSsid(char* out, size_t outLen) const {
 void WebServerComm::handle() {
   crashRtcMark("web");
 
-  if (serverRunning) server.handleClient();
+  // Wi-Fi driver budget. With Bluetooth live (classic BT ~104 kB) and the own
+  // softAP up (~58 kB) the car sits at ~20 kB free, and esp_wifi cannot even
+  // post to its own task there: "failed to post wifi task" repeats, "fail to
+  // alloc timer, type=9" follows, and the car panics with LoadProhibited
+  // (3.0.16, crash=6, phase 'wifi-scan'). Below the floor the car therefore
+  // makes NO Wi-Fi API call at all - the beacon needs no heap and stays up.
+  const bool wifiApiOk = (ESP.getFreeHeap() >= WIFI_API_HEAP_FLOOR_BYTES);
+  static bool wifiApiQuietLogged = false;
+  if (!wifiApiOk && !wifiApiQuietLogged) {
+    wifiApiQuietLogged = true;
+    FW_LOG("[WIFI] API frozen: free=%u < floor=%u (beacon only until heap returns)\n",
+           static_cast<unsigned>(ESP.getFreeHeap()),
+           static_cast<unsigned>(WIFI_API_HEAP_FLOOR_BYTES));
+    // Freeing the serving stack buys ~7 kB (19.9 kB -> 27.4 kB); with the AP
+    // suspended while Bluetooth runs this path is a last-resort guard only.
+    parkServingForBt();
+  } else if (wifiApiOk && wifiApiQuietLogged) {
+    wifiApiQuietLogged = false;
+    FW_LOG("[WIFI] API resumed: free=%u\n",
+           static_cast<unsigned>(ESP.getFreeHeap()));
+  }
+
+  if (wifiApiOk && serverRunning) server.handleClient();
 
   esp_task_wdt_reset();
-  ws.loop();
+  if (wifiApiOk) ws.loop();
 
-  updateApPowerPolicy();
+  if (wifiApiOk) updateApPowerPolicy();
 
   if (pendingModeBuf[0] != '\0') {
     unsigned long now = millis();
@@ -1678,8 +1796,9 @@ void WebServerComm::handle() {
     }
   }
 
-  crashRtcMark("wifi-rejoin");
-  advanceRejoinStep();
+  if (wifiApiOk) {
+    crashRtcMark("wifi-rejoin");
+    advanceRejoinStep();
 
   crashRtcMark("wifi-scan");
   runScanIfDue();
@@ -1771,10 +1890,11 @@ void WebServerComm::handle() {
   }
 
   giveUpStepMachine();
+  }
 
   {
     const unsigned long nowMs = millis();
-    if (mdnsPending_ && !staBusy() &&
+    if (wifiApiOk && mdnsPending_ && !staBusy() &&
         nowMs - lastMdnsRetryMs_ >= MDNS_RETRY_INTERVAL_MS) {
       lastMdnsRetryMs_ = nowMs;
       startMdns();
@@ -1784,7 +1904,7 @@ void WebServerComm::handle() {
   {
     static unsigned long lastApHealthMs = 0;
     const unsigned long apHealthNow = millis();
-    if (wifiEnabled_ && apRunning_ && !staBusy() &&
+    if (wifiApiOk && wifiEnabled_ && apRunning_ && !staBusy() &&
         apHealthNow - lastApHealthMs >= AP_HEALTH_INTERVAL_MS) {
       lastApHealthMs = apHealthNow;
       if (WiFi.softAPIP() == IPAddress(0, 0, 0, 0)) {
@@ -1800,7 +1920,7 @@ void WebServerComm::handle() {
   {
     const unsigned long apNow = millis();
 
-    if (wifiEnabled_ && !apRunning_ && !apSuspended_ &&
+    if (wifiEnabled_ && !apRunning_ && !apSuspended_ && wifiApiOk &&
         apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {
 
       if (staBusy()) {
@@ -1812,7 +1932,7 @@ void WebServerComm::handle() {
     }
   }
 
-  if (apTxPowerLow_ && millis() > WIFI_BOOT_SETTLE_MS) {
+  if (wifiApiOk && apTxPowerLow_ && millis() > WIFI_BOOT_SETTLE_MS) {
     apTxPowerLow_ = false;
     WiFi.setTxPower(WIFI_POWER_17dBm);
   }
@@ -1820,14 +1940,14 @@ void WebServerComm::handle() {
   static unsigned long lastExtraMs = 0;
   const unsigned long EXTRA_INTERVAL = 500;
   unsigned long now = millis();
-  if (now - lastExtraMs >= EXTRA_INTERVAL) {
+  if (wifiApiOk && now - lastExtraMs >= EXTRA_INTERVAL) {
     lastExtraMs = now;
     updateExtraInfo();
   }
 
   static unsigned long lastStatusMs = 0;
   const unsigned long STATUS_INTERVAL = 1000;
-  if (now - lastStatusMs >= STATUS_INTERVAL) {
+  if (wifiApiOk && now - lastStatusMs >= STATUS_INTERVAL) {
     lastStatusMs = now;
 
     broadcastStatus();

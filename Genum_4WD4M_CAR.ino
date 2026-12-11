@@ -55,6 +55,10 @@ static void trackLinkEvents(bool btNow, bool webNow) {
 // first (motor|btComm|oled).begin( and requires it after crashLogBegin().
 static bool ensureBtAdvertising();
 
+// FACTORY;RESET: after the ack rides one STATE frame, restart so the car comes
+// back with every stored value at its default. 0 = no restart pending.
+static unsigned long factoryRestartAtMs = 0;
+
 // Exclusive-link-ownership park state (reset by the LINK;DROP hook below).
 static bool btParked = false;
 static bool wifiParked = false;
@@ -64,9 +68,37 @@ void setup() {
   Serial.begin(115200);
   delay(50);
 
+  // One-shot clean slate for this release: erase everything the car stored
+  // (routers, toggles, mode/speed, page state, counters) so the first boot of
+  // 3.0.14 starts from defaults. The mark lives in its own namespace, so this
+  // runs ONCE and FACTORY;RESET does not trigger it again.
+  {
+    Preferences meta;
+    if (meta.begin("botmeta", false)) {
+      constexpr uint32_t CLEAN_SLATE_MARK = 0x3014u;
+      if (meta.getUInt("clean_slate", 0) != CLEAN_SLATE_MARK) {
+        Preferences cfg;
+        if (cfg.begin("botcfg", false)) {
+          cfg.clear();
+          cfg.end();
+        }
+        meta.putUInt("clean_slate", CLEAN_SLATE_MARK);
+        Serial.println("[BOOT] release clean slate: stored car data erased");
+      }
+      meta.end();
+    }
+  }
+
   // Record WHY the car is booting (persisted; survives unplug/replug).
   // First, before anything allocates, so heapAtBoot is the true boot heap.
   crashLogBegin();
+
+  // Pre-initialise the VFS/UART stdout lock while the heap is still ~180 kB.
+  // uart_write creates that recursive mutex lazily; if the FIRST stdio write
+  // comes from another task (mDNS/lwIP on the tcpip thread) with a starved
+  // heap, xQueueCreateMutex() returns NULL and lock_init_generic() aborts.
+  printf("\n");
+  fflush(stdout);
 
   heapWaterfall(HEAPW_STAGE_BOOT);
   {
@@ -131,6 +163,10 @@ void setup() {
       wifiParked = false;
       webServerComm.setOtherLinkParked(false);
       linkIdleSinceMs = 0;
+      // The app closes Bluetooth and dials the WS ~350 ms later, so the hotspot
+      // and the page must be back NOW, not after the idle hold.
+      webServerComm.resumeAP();
+      webServerComm.restoreServingAfterBt();
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
       modeManager.sendState();
@@ -146,6 +182,9 @@ void setup() {
 
     if (isFactoryCmd && webServerComm.lastWifiReply() == "FACTORY;CLEARED") {
       modeManager.factoryResetState();
+      // Give the app time to receive the FACTORY;CLEARED reply, then reboot.
+      factoryRestartAtMs = millis();
+      if (factoryRestartAtMs == 0) factoryRestartAtMs = 1;
     }
     if (webServerComm.lastWifiReply().length() > 0) {
       modeManager.queueReply(webServerComm.lastWifiReply().c_str());
@@ -177,19 +216,28 @@ void setup() {
                   WIFI_AP_IP);
   }
 
-  // BT after Wi-Fi has settled into AP_STA; boot reachability wins over
-  // the second-link heap gate (loop() still recovers heap-safely).
-  if (btEnabledAtBoot) {
-    btUp = ensureBtAdvertising();
-    if (!btUp) btUp = btComm.begin();
-    Serial.printf("[BOOT] Bluetooth bring-up=%d name=%s\n",
-                  btUp ? 1 : 0, BT_SPP_NAME);
-  }
   modeManager.setAuxComm(&btComm);  // Bluetooth = aux transport
   modeManager.setComm(&webServerComm);  // comm_ = always-on web transport
 
-  // Return to the last-switched router only when boot_autojoin is ON.
+  // Return to the last-switched router only when boot_autojoin is ON. Armed
+  // BEFORE Bluetooth on purpose: the first join attempt needs the ~100 kB the
+  // classic BT stack would otherwise take, and starting BT mid-join starves
+  // the association below the 32 kB STA floor (core-0 abort, the "freezes
+  // after some time" reset loop).
   if (wifiEnabledAtBoot) webServerComm.armBootAutoJoin();
+
+  // BT after the boot join's FIRST attempt, or immediately when no boot join
+  // is in flight. loop() lifts the hold as soon as bootJoinBusy() clears.
+  if (btEnabledAtBoot) {
+    if (!webServerComm.bootJoinBusy()) {
+      btUp = ensureBtAdvertising();
+      if (!btUp) btUp = btComm.begin();
+      Serial.printf("[BOOT] Bluetooth bring-up=%d name=%s\n",
+                    btUp ? 1 : 0, BT_SPP_NAME);
+    } else {
+      Serial.println("[BOOT] Bluetooth held until the boot router join resolves");
+    }
+  }
   webServerComm.refreshExtraInfo();
 
   delay(500);  // supply settle before the H-bridge loads
@@ -270,7 +318,11 @@ static void arbitrateLinkOwnership() {
     return;
   }
 
-  const bool wifiLive = webServerComm.hasWsClients();
+  // An associated station counts as a live Wi-Fi client: the phone is on the
+  // hotspot and its page/WS request follows. The flag comes from the AP event,
+  // so this check costs no Wi-Fi API call while the heap is starved by BT.
+  const bool wifiLive = webServerComm.hasWsClients() ||
+                        webServerComm.apStationPresent();
   const bool btLive = btUp && btComm.connected();
   const unsigned long now = millis();
 
@@ -288,6 +340,9 @@ static void arbitrateLinkOwnership() {
         webServerComm.resumeAP();
         wifiParked = false;
       }
+      // The phone is on the hotspot: bring the page/WS stack back now that
+      // Bluetooth's ~104 kB has been released.
+      webServerComm.restoreServingAfterBt();
       webServerComm.setOtherLinkParked(true);
       Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
                     "(free=%u)\n",
@@ -298,12 +353,23 @@ static void arbitrateLinkOwnership() {
 
   if (btLive) {
     if (!wifiParked) {
-      webServerComm.suspendAP();
+      // Keep the beacon AND the server up. suspendAP() used to switch the
+      // hotspot off here, which made Wi-Fi reconnect impossible: the phone had
+      // no SSID to join until the SPP socket eventually detached (and it often
+      // did not). A Wi-Fi client that connects now wins the next arbitration
+      // pass and stops Bluetooth, which is the documented "Wi-Fi wins" rule.
       wifiParked = true;
       btParked = false;
       webServerComm.setOtherLinkParked(true);
-      Serial.printf("[LINK] Bluetooth owns the link - own AP parked until "
-                    "disconnect (free=%u)\n",
+      // One radio at a time, for real: classic BT + softAP + the page stack do
+      // not fit in 320 kB (19.6 kB free measured, and esp_wifi panics there).
+      // Parking only the server was worse than useless - the page was dead
+      // while Bluetooth ran, and a second Wi-Fi connect had no WS listener.
+      // The hotspot is suspended (frees ~58 kB) and resumeAP() puts it back the
+      // moment Bluetooth lets go, including the app's explicit LINK;DROP;BT.
+      webServerComm.suspendAP();
+      Serial.printf("[LINK] Bluetooth owns the link - own AP parked for "
+                    "Wi-Fi takeover (free=%u)\n",
                     static_cast<unsigned>(ESP.getFreeHeap()));
     }
     return;
@@ -319,6 +385,7 @@ static void arbitrateLinkOwnership() {
     webServerComm.resumeAP();
     wifiParked = false;
   }
+  webServerComm.restoreServingAfterBt();
   if (btParked) {
     // Cleared only; the enforcement chain below owns every BT raise.
     btParked = false;
@@ -383,6 +450,12 @@ void loop() {
       shouldStartWeb = !webUp && !wifiParked;
       if (shouldStartWeb) webUp = true;
       TRANSPORT_POWER_EXIT_CRITICAL();
+    }
+
+    // Hold classic BT until the boot router join's first attempt resolves:
+    // starting it mid-join drops the heap under the 32 kB STA floor.
+    if (shouldStartBt && webServerComm.bootJoinBusy()) {
+      shouldStartBt = false;
     }
 
     if (shouldStartBt && wifiClientLive) {
@@ -473,6 +546,13 @@ void loop() {
   }
 
   crashLogPhase("");
+
+  // FACTORY;RESET asks for a real restart once the ack has gone out.
+  if (factoryRestartAtMs != 0 && (millis() - factoryRestartAtMs) >= 1500) {
+    Serial.println("[FACTORY] restarting car with default state");
+    delay(50);
+    ESP.restart();
+  }
 
   maybeCheckSupplyAndBTWatchdog();
 

@@ -62,6 +62,21 @@ class ModeManager;
 
 #define LINK_ADMISSION_FLOOR_BYTES 32000ul  // second simultaneous link gate
 
+// The classic-BT controller costs ~104 kB and the own softAP ~58 kB, so with
+// both radios up the car runs at ~20 kB free - and the Wi-Fi driver cannot
+// work there: esp_wifi spams "failed to post wifi task", then "fail to alloc
+// timer, type=9", then LoadProhibited panics the car (3.0.16, crash=6).
+// Below this floor not one Wi-Fi API call is made: the beacon stays up (it
+// needs no heap), everything else waits for the heap to come back. The floor
+// sits just above the 19.6 kB the panic was measured at, and below the ~25 kB
+// the car normally holds with Bluetooth up and no SPP client - that state has
+// always served the page, so it must stay fully operational.
+#define WIFI_API_HEAP_FLOOR_BYTES 22000ul
+
+// While Bluetooth owns the link, the HTTP server / WebSocket / mDNS are
+// parked and the beacon is kept. The phone still sees the SSID; the moment a
+// station associates, the AP event drops Bluetooth and serving comes back.
+
 #define LINK_OWNER_HOLD_MS 250ul  // parked transport re-opens after this idle hold
 
 #define STA_RETRY_HEAP_FLOOR_BYTES 32000ul
@@ -112,6 +127,14 @@ public:
   bool btEnabled() const { return btEnabled_; }
   bool bootAutojoin() const { return bootAutojoin_; }
 
+  // True while the boot auto-join is actively using the radio (reachability
+  // scan or the FIRST STA attempt). Bluetooth must not start during this
+  // window: classic BT costs ~100 kB, which pushes the free heap below the
+  // 32 kB STA floor and the join then crashes the BT/Wi-Fi coexistence path.
+  // Once the first attempt resolves this returns false and BT may start;
+  // later retries are already deferred by switchRadioMayRun().
+  bool bootJoinBusy() const;
+
   // True only while :80/:81 actually serve (not page-off, not AP-parked).
   bool pageServerIsOn() const { return !pageOff_ && !apSuspended_; }
 
@@ -138,6 +161,18 @@ public:
   bool apIsUp();
 
   void setOtherLinkParked(bool parked) { otherLinkParked_ = parked; }
+
+  // True while a phone is associated to the own AP (set from the AP event, so
+  // no Wi-Fi API call is needed at the ~20 kB BT-live heap).
+  bool apStationPresent();
+
+  // Bluetooth owns the link: free the HTTP/WS/mDNS stack, keep the beacon.
+  void parkServingForBt();
+
+  // Serving comes back (Wi-Fi won, or Bluetooth let go).
+  void restoreServingAfterBt();
+
+  bool servingParked() const { return servingParked_; }
 
   bool handleRouterCommand(const char* cmd);
 
@@ -332,6 +367,8 @@ private:
   bool apSuspended_ = false;
 
   bool otherLinkParked_ = false;
+
+  bool servingParked_ = false;
 
   bool apTxPowerLow_;
 

@@ -143,6 +143,11 @@ int BluetoothComm::peek() {
 }
 
 size_t BluetoothComm::write(const char* buf, size_t len) {
+  // No SPP client: do not enqueue. The core's TX task blocks on SPP_CONNECTED
+  // with the first queued packet, so every write while nobody is attached
+  // fills the 32-slot TX ring (up to ~22 kB of malloc'd STATE frames) and
+  // starves the heap until another task's lazy mutex allocation aborts.
+  if (!SerialBT.hasClient()) return 0;
   crashRtcMark("bt-write");
   size_t n = SerialBT.write((const uint8_t*)buf, len);
   if (n > 0) {
