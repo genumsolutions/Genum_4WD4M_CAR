@@ -71,7 +71,7 @@ class ModeManager;
 // sits just above the 19.6 kB the panic was measured at, and below the ~25 kB
 // the car normally holds with Bluetooth up and no SPP client - that state has
 // always served the page, so it must stay fully operational.
-#define WIFI_API_HEAP_FLOOR_BYTES 22000ul
+#define WIFI_API_HEAP_FLOOR_BYTES 29000ul
 
 // Quiet-zone exit threshold (enter below the floor above). The band must be
 // NARROW: with both radios up and nobody connected the car idles at ~23.3 kB,
@@ -79,13 +79,13 @@ class ModeManager;
 // the page could never be served to a phone that just joined the hotspot.
 // +1 kB still stops the measured flap (heap bouncing 20.2<->22.7 kB hundreds
 // of times while BT advertisers cycled) without wedging the idle state.
-// (2026-12-12 follow-up: with nobody connected the car parks at ~27.3 kB
-// measured, and a 23 kB resume line woke serving every 5 s park hold -
-// the mDNS stop/start churn in the boot log. The line now sits just
-// under the measured parked heap, so idle stays parked; a phone join
-// still overrides at once, and WIFI_API_PARK_MAX_MS bounds the wait if
-// the parked heap ever falls under this line.)
-#define WIFI_API_HEAP_RESUME_BYTES 27000ul
+// (2026-12-12 follow-up: with nobody connected the car parks at ~29.1 kB
+// measured live after flash (parked free=29052..29084), and a 27 kB
+// resume line still woke serving every 5 s park hold - the mDNS
+// stop/start churn persisted. The line now sits just under the
+// measured parked heap; idle stays parked until the 60 s max park or
+// a phone join, which still overrides at once.)
+#define WIFI_API_HEAP_RESUME_BYTES 30000ul
 
 // Minimum time the serving stack must stay parked once parked for low
 // memory. Parking itself frees ~7 kB, so the free heap jumps over the
