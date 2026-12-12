@@ -204,8 +204,8 @@ const mutants = [
   // the HTTP copy of this JSON begins with the same two lines, so a three-line
   // anchor would match twice after Phase 1c split build and broadcast apart.
   { id: "M7", rule: "status-buffer", file: WSC,
-    find: "  static char buf[3584];\n  buildStatusJson(buf, sizeof(buf));\n  // U-95 Phase 1c: the write gets its OWN fresh window.",
-    repl: "  static char buf[1200];\n  buildStatusJson(buf, sizeof(buf));\n  // U-95 Phase 1c: the write gets its OWN fresh window.",
+    find: "  if (!hasWsClients()) return;\n\n  static char buf[3584];\n  buildStatusJson(buf, sizeof(buf));\n\n  esp_task_wdt_reset();",
+    repl: "  if (!hasWsClients()) return;\n\n  static char buf[1200];\n  buildStatusJson(buf, sizeof(buf));\n\n  esp_task_wdt_reset();",
     why: "the two status-JSON buffers drift apart, so the two copies disagree about which got truncated" },
 
   // Anchored on `server.send(200, "application/json", buf)`, which is the HTTP
@@ -276,13 +276,13 @@ const mutants = [
 
   // ---- WebSocket pump vs the watchdog (U-95 1b/1c) ----
   { id: "M19", rule: "ws-loop-feed", file: WSC,
-    find: "  esp_task_wdt_reset();\n  ws.loop();",
-    repl: "  ws.loop();",
+    find: "  esp_task_wdt_reset();\n  if (wifiApiOk) ws.loop();",
+    repl: "  if (wifiApiOk) ws.loop();",
     why: "the partial-frame read spends whatever the rest of the pass left in the window instead of a fresh one" },
 
   { id: "M20", rule: "ws-guard", file: WSC,
-    find: "  if (!hasWsClients()) return;\n  // 1536: status JSON",
-    repl: "  // 1536: status JSON",
+    find: "  if (!hasWsClients()) return;\n\n  static char buf[3584];",
+    repl: "  static char buf[3584];",
     why: "the client guard is gone: the 1 s ticker builds the JSON and walks sockets with nobody listening" },
 
   { id: "M21", rule: "ws-broadcast-feed", file: WSC,
@@ -363,13 +363,13 @@ const mutants = [
     why: "the handler claims STARTED unconditionally again — a dropped scan reports success and the app waits forever for a result that was never coming" },
 
   { id: "M33", rule: "scan-honest", file: WSC,
-    find: "  if (connectingPending_) return false;         // associating - do not race the join\n",
+    find: "  if (connectingPending_) return false;\n",
     repl: "",
     why: "the associating gate is gone — a scan is kicked between WiFi.begin() and association, racing a driver that is mid-join and returning garbage" },
 
   { id: "M38", rule: "scan-honest", file: WSC,
-    find: "  if (scanPending_ || scanBusy_) return false;  // armed or in flight already\n",
-    repl: "",
+    find: "bool WebServerComm::startScan() {\n  if (scanPending_ || scanBusy_) return false;\n\n  if (bootScanArmed_ || bootScanKicked_) return false;",
+    repl: "bool WebServerComm::startScan() {\n\n\n  if (bootScanArmed_ || bootScanKicked_) return false;",
     why: "the in-flight refusal is gone — a double-tap arms a second scan over one already running, and the reply lies about both" },
 
   { id: "M34", rule: "scan-quality", file: WSC,
@@ -403,12 +403,12 @@ const mutants = [
     why: "the cap is gone entirely — an unbounded list bloats the status broadcast and the app's table with noise rows" },
 
   { id: "M42", rule: "scan-quality", file: WSC,
-    find: "  for (size_t a = 1; a < scanNetworks_.size(); ++a) {\n    ScannedNetwork key = scanNetworks_[a];\n    size_t b = a;\n    while (b > 0 && scanNetworks_[b - 1].rssi < key.rssi) {\n      scanNetworks_[b] = scanNetworks_[b - 1];\n      --b;\n    }\n    scanNetworks_[b] = key;\n  }\n\n  // The ONE cap, last: the wire forms are buffer-bounded downstream, but an\n  // unbounded vector would still bloat the status broadcast (and the app's\n  // table) with noise rows nobody asked for.\n  if (scanNetworks_.size() > SCAN_MAX_RESULTS) {\n    scanNetworks_.resize(SCAN_MAX_RESULTS);\n  }",
+    find: "  for (size_t a = 1; a < scanNetworks_.size(); ++a) {\n    ScannedNetwork key = scanNetworks_[a];\n    size_t b = a;\n    while (b > 0 && scanNetworks_[b - 1].rssi < key.rssi) {\n      scanNetworks_[b] = scanNetworks_[b - 1];\n      --b;\n    }\n    scanNetworks_[b] = key;\n  }\n\n  if (scanNetworks_.size() > SCAN_MAX_RESULTS) {\n    scanNetworks_.resize(SCAN_MAX_RESULTS);\n  }",
     repl: "  if (scanNetworks_.size() > SCAN_MAX_RESULTS) {\n    scanNetworks_.resize(SCAN_MAX_RESULTS);\n  }\n\n  for (size_t a = 1; a < scanNetworks_.size(); ++a) {\n    ScannedNetwork key = scanNetworks_[a];\n    size_t b = a;\n    while (b > 0 && scanNetworks_[b - 1].rssi < key.rssi) {\n      scanNetworks_[b] = scanNetworks_[b - 1];\n      --b;\n    }\n    scanNetworks_[b] = key;\n  }",
     why: "the cap runs before the sort — rows are truncated while still in radio-order, so the ranking only ranks what survived the lottery" },
 
   { id: "M40", rule: "scan-quality", file: WSH,
-    find: "    char bssid[18];  // \"AA:BB:CC:DD:EE:FF\"\n",
+    find: "    char bssid[18];\n",
     repl: "",
     why: "the BSSID field is removed from ScannedNetwork — there is no per-RADIO dedupe key at all, forcing name-dedupe" },
 
@@ -435,8 +435,8 @@ const mutants = [
   // must carry channel/own/saved/current captured from car truth; the four IP
   // fields must all be present with the broadcast getter actually called.
   { id: "M51", rule: "status-buffer", file: WSC,
-    find: "  static char buf[3584];\n  buildStatusJson(buf, sizeof(buf));\n  // U-95 Phase 1c",
-    repl: "  static char buf[2000];\n  buildStatusJson(buf, sizeof(buf));\n  // U-95 Phase 1c",
+    find: "  if (!hasWsClients()) return;\n\n  static char buf[3584];\n  buildStatusJson(buf, sizeof(buf));\n\n  esp_task_wdt_reset();",
+    repl: "  if (!hasWsClients()) return;\n\n  static char buf[2000];\n  buildStatusJson(buf, sizeof(buf));\n\n  esp_task_wdt_reset();",
     also: [{ find: "  static char buf[3584];\n  buildStatusJson(buf, sizeof(buf));\n  server.send(200, \"application/json\", buf);",
              repl: "  static char buf[2000];\n  buildStatusJson(buf, sizeof(buf));\n  server.send(200, \"application/json\", buf);" }],
     why: "both copies shrink TOGETHER — equal sizes pass the drift check, but below what the fragments need, so snprintf silently truncates into malformed JSON" },
@@ -521,8 +521,8 @@ const mutants = [
     why: "the visibilitychange handler is registered but does nothing — returning to a hidden tab leaves the page 'Disconnected' until the next timer fires" },
 
   { id: "M68", rule: "extra-status-decoupled", file: WSC,
-    find: "  if (now - lastStatusMs >= STATUS_INTERVAL) {",
-    repl: "  if (now - lastExtraMs >= EXTRA_INTERVAL) {",
+    find: "  if (wifiApiOk && now - lastStatusMs >= STATUS_INTERVAL) {",
+    repl: "  if (wifiApiOk && now - lastExtraMs >= EXTRA_INTERVAL) {",
     why: "the status broadcast is wired back onto the extra row's tick — the two cadences are one again, so tuning the OLED also retunes every client's JSON (U-98 Phase 2 re-coupled)" },
 
   { id: "M69", rule: "extra-status-decoupled", file: WSC,
@@ -559,8 +559,8 @@ const mutants = [
     why: "the scan floor drops BELOW the status floor — the biggest transient in the system gets the smaller cushion, inverting the ordering the guard exists for" },
 
   { id: "M75", rule: "heap-guard", file: WSC,
-    find: "    stallRetries = 0;  // progress: a moving reader keeps the full budget",
-    repl: "    // stall counter no longer reset on progress",
+    find: "    stallRetries = 0;\n    off += w;",
+    repl: "    // stall counter no longer reset on progress\n    off += w;",
     why: "the stall counter never resets when bytes flow — one slow moment would end EVERY later page pass, so slow-but-alive readers can no longer finish a page" },
 
   // U-114: the telemetry-parameter surface. Five mutants, one per direction the
@@ -587,7 +587,7 @@ const mutants = [
     why: "the surface is parsed by hand again with `strchr(...) + 1`, which adds 1 to a NULL result the moment a field is missing — undefined behaviour, and it drops the last-field-as-remainder rule too" },
 
   { id: "M80", rule: "tele-params", file: WSC,
-    find: "    p = strchr(p, ',');\n    if (!p) return;          // fewer fields than asked for -> leave \"\"\n    ++p;",
+    find: "    p = strchr(p, ',');\n    if (!p) return;\n    ++p;",
     repl: "    p = strchr(p, ',');\n    ++p;",
     why: "the helper's missing-field bail-out is deleted — a surface with fewer fields than asked for walks `p` past its own NUL terminator" },
 
@@ -660,18 +660,18 @@ const mutants = [
   // the comment line that only stop()'s teardown has — a bare call is no longer
   // unique and a silently-inert mutant would report itself as a good gate.
   { id: "M91", rule: "wifi-off-hides-ap", file: WSC,
-    find: "up, and this path wants the radio down either way.\n  WiFi.softAPdisconnect(true);",
-    repl: "up, and this path wants the radio down either way.\n  if (apRunning_) WiFi.softAPdisconnect(true);",
+    find: "  WiFi.disconnect();\n\n  WiFi.softAPdisconnect(true);",
+    repl: "  WiFi.disconnect();\n\n  if (apRunning_) WiFi.softAPdisconnect(true);",
     why: "the teardown is gated on the believed flag again - stop() skips softAPdisconnect() whenever apRunning_ is stale, which is exactly the AP_STA<->AP bounce the flag is force-written around (issue 7's 'the hotspot is still there')" },
 
   { id: "M92", rule: "wifi-off-hides-ap", file: WSC,
-    find: "if (wifiEnabled_ && !apRunning_ && !apSuspended_ &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
-    repl: "if (!apRunning_ && !apSuspended_ &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
+    find: "if (wifiEnabled_ && !apRunning_ && !apSuspended_ && wifiApiOk &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
+    repl: "if (!apRunning_ && !apSuspended_ && wifiApiOk &&\n        apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {",
     why: "handle()'s AP retry no longer checks the transport switch - stop() clears apRunning_, so the very next pass re-creates the beacon ~2 s after Wi-Fi OFF and nothing ever takes it down again" },
 
   { id: "M93", rule: "wifi-off-hides-ap", file: WSC,
-    find: "if (!wifiEnabled_) return;  // U-113 (#7): no beacon while the transport is off",
-    repl: "// U-113 (#7) guard removed from startOwnAP()",
+    find: "if (!wifiEnabled_) return;\n\n  if (staBusy()) {",
+    repl: "// U-113 (#7) guard removed from startOwnAP()\n\n  if (staBusy()) {",
     why: "startOwnAP() loses its switch guard - the boot bring-up, the rejoin and the give-up machines can each raise a beacon the owner switched off (the invariant stated at the wrong end only)" },
 
   { id: "M94", rule: "page-always-on", file: WSC,
@@ -680,8 +680,8 @@ const mutants = [
     why: "the root page is gated on a connected client again - a phone that browses the car's own AP before the app attaches gets no page (issue 9: 'never wait for the app/remote to connect first')" },
 
   { id: "M95", rule: "page-always-on", file: WSC,
-    find: "if (!wifiEnabled_) return;  // Wi-Fi transport deliberately off (U-105)",
-    repl: "if (!wifiEnabled_) { WiFi.softAPdisconnect(true); return; }  // Wi-Fi transport deliberately off (U-105)",
+    find: "void WebServerComm::updateApPowerPolicy() {\n  if (!wifiEnabled_) return;",
+    repl: "void WebServerComm::updateApPowerPolicy() {\n  if (!wifiEnabled_) { WiFi.softAPdisconnect(true); return; }",
     why: "updateApPowerPolicy() parks the beacon - the own hotspot is torn down on a policy pass, which is the U-87 'car dropped the link it was being driven over' shape and the issue-9 regression" },
 
   // P7/U-115: boot auto-join scans first. Five mutants, one per direction the
@@ -707,16 +707,16 @@ const mutants = [
     why: "startBootReachabilityScan() loses its heap floor — the scan can be issued into the starved boot heap and land silently empty, which reads as 'router absent'" },
 
   { id: "M100", rule: "boot-scan-first", file: WSC,
-    find: "  bootScanArmed_ = false;\n  bootScanKicked_ = false;\n  // U-95 Phase 2: a fresh request gets a fresh drop attempt budget, or the",
-    repl: "  // U-95 Phase 2: a fresh request gets a fresh drop attempt budget, or the",
+    find: "  rejoinStep_ = REJOIN_STEP_MODE;\n\n  bootScanArmed_ = false;\n  bootScanKicked_ = false;\n\n  modeDropAttempts_ = 0;",
+    repl: "  rejoinStep_ = REJOIN_STEP_MODE;\n\n\n\n  modeDropAttempts_ = 0;",
     why: "rejoinNetwork() no longer clears an armed boot probe — a stale probe fires a SECOND rejoin after the owner picked a network by hand" },
 
   // P6 / issue 1 (2026-10-16): both transports stay up. Three mutants, one per
   // direction the `dual-link-kept` rule polices — a stop inside the
   // both-enabled branch, and each of the two raises it exists to make.
   { id: "M101", rule: "dual-link-kept", file: INO,
-    find: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();  // own hotspot stays up\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
-    repl: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();  // own hotspot stays up\n      btComm.stop();\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
+    find: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
+    repl: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();\n      btComm.stop();\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
     why: "the both-enabled branch now stops the OTHER transport - bringing Wi-Fi up tears Bluetooth down, so the second link can never exist (the retired one-link teardown, back in the branch that owns it)" },
 
   { id: "M102", rule: "dual-link-kept", file: INO,
@@ -725,7 +725,7 @@ const mutants = [
     why: "the both-enabled branch never raises Bluetooth - after a reboot where BT came up down, Wi-Fi is up and the second link can never appear, so a one-link car is permanent" },
 
   { id: "M103", rule: "dual-link-kept", file: INO,
-    find: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();  // own hotspot stays up\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
+    find: '      webServerComm.beginAlwaysOn();\n      webServerComm.armBootAutoJoin();\n      Serial.println("[POWER] Wi-Fi up (both transports on)");',
     repl: '      // (the web-layer raise is removed from the both-enabled branch)',
     why: "the both-enabled branch never raises the web layer - Bluetooth up with the hotspot and page down means the second link is unreachable even though the toggle says ON" },
 
@@ -782,7 +782,7 @@ const mutants = [
     why: "the refusal is not LATCHED - the app can no longer tell a refusal from a link still coming up, so it cannot honestly say multi-connect is unavailable" },
 
   { id: "M112", rule: "link-admission", file: INO,
-    find: '    if (shouldStartWeb && btUp) {',
+    find: '    if (shouldStartWeb && btClientLive) {',
     repl: '    if (shouldStartWeb) {',
     why: "the Wi-Fi raise is no longer gated on admission - with Bluetooth up, Wi-Fi comes up unconditionally and the second-link freeze is back" },
 
@@ -876,8 +876,8 @@ const mutants = [
     why: "armBootAutoJoin() stops honouring the flag - WIFICFG;AUTOJOIN;OFF reads OFF and still hops, and the ON default changes nothing (a lying switch)" },
 
   { id: "M129", rule: "boot-hop-off", file: WSC,
-    find: '    // T4 (2026-11-26): the virgin-board default follows the new ON default.\n    // A wipe still cannot hop anywhere: FACTORY;RESET clears `storedSsid_`\n    // below, so armBootAutoJoin() finds no router and stays on the own AP.\n    bootAutojoin_ = true;',
-    repl: '    // T4 (2026-11-26): the virgin-board default follows the new ON default.\n    // A wipe still cannot hop anywhere: FACTORY;RESET clears `storedSsid_`\n    // below, so armBootAutoJoin() finds no router and stays on the own AP.\n    bootAutojoin_ = false;',
+    find: '    bootAutojoin_ = true;\n\n    pageOff_ = false;',
+    repl: '    bootAutojoin_ = false;\n\n    pageOff_ = false;',
     why: "FACTORY;RESET leaves a wiped board on a NON-default setting - a fresh start is supposed to match the virgin default (boot auto-join ON), so the wipe's clean state is wrong again (T4)" },
 
   // U-120 B (owner 2026-10-22, "when i turn off it automatically toggles to
