@@ -333,14 +333,15 @@ static void arbitrateLinkOwnership() {
   // ASSOCIATED to the hotspot (station present, no page/WS yet) must not park
   // Bluetooth - the owner's "BT does not connect while the phone is on the
   // car's Wi-Fi" was exactly this: btComm.stop() ran on association, before
-  // the app could ever open SPP. A station only counts when Bluetooth has no
-  // client of its own (idle-car preemption), and an in-progress router join
-  // outranks a BT client outright because BT's ~104 kB starves the join
-  // below the 32 kB STA floor ("router displays but does not join").
+  // the app could ever open SPP. Mere association NEVER counts (S-04 parity
+  // with the 2WD car): wifiLive is a real WS client or a router join in
+  // progress only. The earlier station-present term was removed because,
+  // with BT parked, `!btLive` stayed true forever and association alone
+  // held BT down indefinitely. A router join outranks a BT client outright
+  // because BT's ~104 kB starves the join below the 32 kB STA floor.
   const bool btLive = btUp && btComm.connected();
   const bool wifiLive = webServerComm.hasWsClients() ||
-                        webServerComm.staJoinInProgress() ||
-                        (webServerComm.apStationPresent() && !btLive);
+                        webServerComm.staJoinInProgress();
   const unsigned long now = millis();
 
   if (wifiLive || btLive) linkIdleSinceMs = 0;

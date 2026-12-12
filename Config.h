@@ -77,8 +77,9 @@ constexpr uint32_t MOTOR_SOFTSTART_MS = 250u;
 constexpr uint32_t MOTOR_REVERSAL_DEADTIME_MS = 60u;
 
 // Speed floor must actually move the geared motors: MIN_SPEED maps to
-// this duty percent, MAX_SPEED to 100%.
-constexpr uint32_t MOTOR_MIN_DUTY_PERCENT = 25u;
+// this duty percent, MAX_SPEED to 100%. 60% measured on the bench: at 25%
+// the car sat still until SPD~200; 60% still leaves headroom to MAX.
+constexpr uint32_t MOTOR_MIN_DUTY_PERCENT = 60u;
 
 // BT hard-restart watchdog: re-init the SPP stack after a link that was
 // up stays down longer than this. Armed only on a real connect->drop edge.

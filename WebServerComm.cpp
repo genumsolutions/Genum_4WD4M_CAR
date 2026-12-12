@@ -1808,7 +1808,18 @@ void WebServerComm::handle() {
     }
   }
 
-  if (wifiApiOk) {
+  // STA-join watchdog (2026-12-12 device test: the router join vanished
+  // after rejoin/begin with no timeout, retry or give-up line ever printed).
+  // Root cause: the whole resolve/timeout/retry block below sat inside
+  // `if (wifiApiOk)`, and once Bluetooth came up mid-join the heap fell
+  // under the freeze floor, so the block never ran again - the join stayed
+  // "in progress" forever, silently. The block now runs whenever the web
+  // layer is up; the freeze still gates the allocating serving stack
+  // (server.handleClient / ws.loop / AP power policy / scans), but
+  // resolving a join that was already begun is only a status poll plus
+  // bookkeeping, and a driver that has already begun its association
+  // either connects or times out regardless of our heap.
+  {
     crashRtcMark("wifi-rejoin");
     advanceRejoinStep();
 
@@ -1835,7 +1846,7 @@ void WebServerComm::handle() {
       staRetryCount_ = 0;
       staGiveUpLogged_ = false;
       staRetryDeferLogged_ = false;
-      FW_LOG_VERBOSE("WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
       updateExtraInfo();
 
       saveLastGoodRouter();
@@ -1902,7 +1913,7 @@ void WebServerComm::handle() {
   }
 
   giveUpStepMachine();
-  }
+  }  // STA resolve/timeout/retry/give-up block (watchdog note above)
 
   {
     const unsigned long nowMs = millis();
