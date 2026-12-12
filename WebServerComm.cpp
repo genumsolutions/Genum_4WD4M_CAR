@@ -1803,8 +1803,9 @@ void WebServerComm::handle() {
     parkServingForBt();
   } else if (wifiApiFrozen &&
              (stationNow ||
-              (freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES &&
-               (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MIN_MS))) {
+              ((freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES &&
+                (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MIN_MS) ||
+               (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MAX_MS))) {
     wifiApiFrozen = false;
     FW_LOG("[WIFI] API resumed: free=%u\n", freeHeapNow);
     // The park above (or suspendAP) stopped the listeners; bring serving

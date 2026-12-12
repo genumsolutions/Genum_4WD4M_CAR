@@ -79,7 +79,13 @@ class ModeManager;
 // the page could never be served to a phone that just joined the hotspot.
 // +1 kB still stops the measured flap (heap bouncing 20.2<->22.7 kB hundreds
 // of times while BT advertisers cycled) without wedging the idle state.
-#define WIFI_API_HEAP_RESUME_BYTES 23000ul
+// (2026-12-12 follow-up: with nobody connected the car parks at ~27.3 kB
+// measured, and a 23 kB resume line woke serving every 5 s park hold -
+// the mDNS stop/start churn in the boot log. The line now sits just
+// under the measured parked heap, so idle stays parked; a phone join
+// still overrides at once, and WIFI_API_PARK_MAX_MS bounds the wait if
+// the parked heap ever falls under this line.)
+#define WIFI_API_HEAP_RESUME_BYTES 27000ul
 
 // Minimum time the serving stack must stay parked once parked for low
 // memory. Parking itself frees ~7 kB, so the free heap jumps over the
@@ -95,6 +101,14 @@ class ModeManager;
 // once - serving must be up before the phone dials, and stays up
 // while the station is present (presence also blocks entering the freeze).
 #define WIFI_API_PARK_MIN_MS 5000ul
+
+// Maximum time the heap-freeze park may hold serving down, even when the
+// free heap never reaches the resume line above. Without this bound a
+// parked heap that sits under the resume line would keep serving down
+// until a phone joins or Bluetooth drops. With it, the wait is at most
+// one minute; the station-join and arbitration paths still restore
+// serving at once and never wait for this timer.
+#define WIFI_API_PARK_MAX_MS 60000ul
 
 // While Bluetooth owns the link, the HTTP server / WebSocket / mDNS are
 // parked and the beacon is kept. The phone still sees the SSID; the moment a
