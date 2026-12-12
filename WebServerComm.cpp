@@ -1181,6 +1181,12 @@ void WebServerComm::init() {
   server.on("/speed", [this]() { handleSpeed(); });
   server.on("/mode", [this]() { handleMode(); });
   server.on("/status", [this]() { handleStatus(); });
+  server.on("/health", [this]() {
+    armHttpGuard();
+    char body[64];
+    snprintf(body, sizeof(body), "OK free=%u mode=4WD4M\n", (unsigned)ESP.getFreeHeap());
+    server.send(200, "text/plain", body);
+  });
   server.onNotFound([this]() { handleNotFound(); });
 
   setupWebSocket();
