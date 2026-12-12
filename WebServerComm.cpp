@@ -1633,6 +1633,7 @@ void WebServerComm::suspendAP() {
   if (apSuspended_) return;
   apSuspended_ = true;
   servingParked_ = true;
+  servingParkedAtMs_ = millis();
   if (serverRunning) {
     server.stop();
     serverRunning = false;
@@ -1654,6 +1655,7 @@ void WebServerComm::resumeAP() {
   if (!apSuspended_) return;
   apSuspended_ = false;
   servingParked_ = false;
+  servingParkedAtMs_ = 0;
 
   // suspendAP() called WiFi.softAPdisconnect(true), which really stops the
   // hotspot (and drops the mode to STA). Re-opening only the web server left
@@ -1702,6 +1704,7 @@ bool WebServerComm::apStationPresent() {
 void WebServerComm::parkServingForBt() {
   if (servingParked_) return;
   servingParked_ = true;
+  servingParkedAtMs_ = millis();
   if (serverRunning) {
     server.stop();
     serverRunning = false;
@@ -1716,6 +1719,7 @@ void WebServerComm::parkServingForBt() {
 void WebServerComm::restoreServingAfterBt() {
   if (!servingParked_) return;
   servingParked_ = false;
+  servingParkedAtMs_ = 0;
   if (!wifiEnabled_ || apSuspended_) return;
   lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
   if (!serverRunning) {
@@ -1776,14 +1780,31 @@ void WebServerComm::handle() {
   // in one device test and re-parked/reopened the serving stack every pass.
   static bool wifiApiFrozen = false;
   const unsigned freeHeapNow = ESP.getFreeHeap();
-  if (!wifiApiFrozen && freeHeapNow < WIFI_API_HEAP_FLOOR_BYTES) {
+  // A phone on the hotspot must find serving UP: it dials HTTP/WS right
+  // after associating, and below the floor apStationPresent() reads only
+  // the AP event flag (no driver call), so this poll is heap-safe. While
+  // a station is present the freeze must neither enter nor hold - serving
+  // at ~20 kB is the state that always served the page; parking again on
+  // heap alone made the listener flap every park-hold cycle (measured
+  // 2026-12-12: 4 frozen/restored pairs in 20 s, phone dials missed).
+  const bool stationNow = apStationPresent();
+  static bool stationWasPresent = false;
+  if (stationNow != stationWasPresent) {
+    stationWasPresent = stationNow;
+    FW_LOG("[WIFI] AP station %s (free=%u)\n", stationNow ? "joined" : "left",
+           freeHeapNow);
+  }
+  if (!wifiApiFrozen && !stationNow && freeHeapNow < WIFI_API_HEAP_FLOOR_BYTES) {
     wifiApiFrozen = true;
     FW_LOG("[WIFI] API frozen: free=%u < floor=%u (beacon only until heap returns)\n",
            freeHeapNow, static_cast<unsigned>(WIFI_API_HEAP_FLOOR_BYTES));
     // Freeing the serving stack buys ~7 kB (19.9 kB -> 27.4 kB); with the AP
     // suspended while Bluetooth runs this path is a last-resort guard only.
     parkServingForBt();
-  } else if (wifiApiFrozen && freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES) {
+  } else if (wifiApiFrozen &&
+             (stationNow ||
+              (freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES &&
+               (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MIN_MS))) {
     wifiApiFrozen = false;
     FW_LOG("[WIFI] API resumed: free=%u\n", freeHeapNow);
     // The park above (or suspendAP) stopped the listeners; bring serving

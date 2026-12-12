@@ -81,6 +81,21 @@ class ModeManager;
 // of times while BT advertisers cycled) without wedging the idle state.
 #define WIFI_API_HEAP_RESUME_BYTES 23000ul
 
+// Minimum time the serving stack must stay parked once parked for low
+// memory. Parking itself frees ~7 kB, so the free heap jumps over the
+// resume line at once; without this hold the car un-parks, spends the
+// same 7 kB again, parks again - thousands of times (measured live
+// 2026-12-12: 27,830 freeze/resume pairs in ~26 min, HTTP/WS/mDNS
+// flapping so a Wi-Fi dial often landed on a dead listener). The hold
+// breaks that loop: serving returns only when the heap is above the
+// resume line AND the park has already lasted this long. A real
+// Bluetooth drop or LINK;DROP;BT still restores serving at once through
+// the arbitration path - this hold only gates the heap-freeze path. One
+// exception: a phone joining the own hotspot overrides the hold at
+// once - serving must be up before the phone dials, and stays up
+// while the station is present (presence also blocks entering the freeze).
+#define WIFI_API_PARK_MIN_MS 5000ul
+
 // While Bluetooth owns the link, the HTTP server / WebSocket / mDNS are
 // parked and the beacon is kept. The phone still sees the SSID; the moment a
 // station associates, the AP event drops Bluetooth and serving comes back.
@@ -386,6 +401,9 @@ private:
   bool otherLinkParked_ = false;
 
   bool servingParked_ = false;
+
+  // millis() when serving was last parked (see WIFI_API_PARK_MIN_MS).
+  unsigned long servingParkedAtMs_ = 0;
 
   bool apTxPowerLow_;
 
