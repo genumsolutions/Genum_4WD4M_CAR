@@ -61,6 +61,7 @@ R"rawliteral(
     .range-wrap input[type=range]::-moz-range-track{height:10px;border-radius:5px;background:#333}
     .range-wrap .val{min-width:44px;text-align:center;font-size:16px;font-weight:bold;color:#fff;font-variant-numeric:tabular-nums}
     .range-wrap .lim{min-width:26px;text-align:center;font-size:12px;color:#aaa}
+    .speed-rail{display:none}
     .small{font-size:11px;color:#aaa;margin-top:2px;text-align:center}
     /* S-14/S-15 orientation ruling (owner 2026-11-23: *"dont have potrait at all
        only gave landscape only by default"*): there IS no portrait layout. A
@@ -83,7 +84,9 @@ R"rawliteral(
         .stage{flex-direction:row;align-items:stretch;gap:8px;min-height:0;overflow:hidden}
         .frame{height:100vh;height:100dvh}
         .stage{height:calc(100dvh - 96px)}
-        .side{flex:0 0 clamp(110px,27vw,210px);flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:3px;font-size:10px;color:#aab;border-bottom:none;padding:0 2px;min-width:0;max-width:210px;overflow:hidden;font-weight:500}
+        .side{flex:0 0 clamp(96px,13vw,120px);flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:3px;font-size:10px;color:#aab;border-bottom:none;padding:0 2px;min-width:0;max-width:120px;overflow:hidden;font-weight:500}
+        .side-l{align-items:flex-end;text-align:right}
+        .side-r{align-items:flex-start;text-align:left}
         /* U-142: a long SSID / IP / REPLY= used to grow past this column instead
            of ellipsising, because a flex item defaults to min-width:auto. Clip
            and ellipsise so every value stays inside the pane. */
@@ -100,6 +103,16 @@ R"rawliteral(
         .range-wrap .val{min-width:38px;font-size:13px;font-weight:700}
         .range-wrap .lim{font-size:10px;color:#888}
         .small{font-size:9px;color:#888;margin-top:1px}
+        .pads{justify-content:space-between;padding:0 2px}
+        .pad{max-width:360px}
+        .speed-rail{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;gap:4px;padding:0 2px}
+        .speed-rail input[type=range]{writing-mode:vertical-lr;direction:rtl;width:10px;height:min(46dvh,340px);flex:0 0 auto;-webkit-appearance:none;appearance:none;border-radius:5px;border:1px solid #444;background:#333}
+        .speed-rail input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:34px;height:34px;border-radius:50%;background:#3b82f6;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+        .speed-rail input[type=range]::-moz-range-thumb{width:32px;height:32px;border-radius:50%;background:#3b82f6;border:2px solid #fff}
+        .speed-rail input[type=range]::-moz-range-track{width:10px;border-radius:5px;background:#333}
+        .speed-rail .val{min-width:38px;text-align:center;font-size:13px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+        .speed-rail .lim{font-size:10px;color:#888;text-align:center}
+        .speed-row{display:none}
         #fsbtn{flex:0 0 auto;height:38px;padding:0 8px;border-radius:6px;border:1px solid #555;background:#222;color:#fff;font-size:12px;font-weight:600;cursor:pointer}
       }
 /* Phone landscape: the flanking columns were 210px each, so two 3-button
@@ -113,11 +126,21 @@ R"rawliteral(
         select{height:34px;font-size:12px;padding:0 6px}
         #fsbtn{height:34px;font-size:11px;padding:0 7px}
         .stage{height:calc(100dvh - 82px);gap:4px}
-        .side{flex:0 0 108px;max-width:108px;font-size:9px;line-height:1.15;gap:2px;padding:0 1px}
+        .side{flex:0 0 92px;max-width:92px;font-size:9px;line-height:1.15;gap:2px;padding:0 1px}
         .side span{line-height:1.15}
         /* Keep BOTH d-pads (owner: the 4WD4M page must mirror the dual deck).
            Tight rails + smaller tiles let the two crosses share the middle. */
-        .pads{justify-content:center;gap:8px;padding:0}
+        .pads{justify-content:space-between;gap:8px;padding:0 2px}
+        .pad{max-width:300px}
+        .speed-rail{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;gap:4px;padding:0 2px}
+        .speed-rail input[type=range]{writing-mode:vertical-lr;direction:rtl;width:10px;height:min(52dvh,320px);flex:0 0 auto;-webkit-appearance:none;appearance:none;border-radius:5px;border:1px solid #444;background:#333}
+        .speed-rail input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:34px;height:34px;border-radius:50%;background:#3b82f6;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+        .speed-rail input[type=range]::-moz-range-thumb{width:32px;height:32px;border-radius:50%;background:#3b82f6;border:2px solid #fff}
+        .speed-rail input[type=range]::-moz-range-track{width:10px;border-radius:5px;background:#333}
+        .speed-rail .val{min-width:38px;text-align:center;font-size:12px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+        .speed-rail .lim{font-size:9px;color:#888;text-align:center}
+        .speed-row{display:none}
+
         .pad{max-width:280px;flex:1 1 0;min-width:0}
         .btn{max-width:96px;font-size:12px;margin:1px;border-radius:12px}
         .small{font-size:8.5px;margin-top:1px}
@@ -628,7 +651,7 @@ R"rawliteral(
              everything semantics (the centre is STOP), and the right pad carries
              no handler at all — it is markup + styling, never a control. -->
         <div class='pads'>
-          <div class='pad'>
+<div class='pad'>
             <div class='row'><div id='btn-forward' class='btn'>FWD</div></div>
             <div class='row'>
               <div id='btn-left' class='btn'>LFT</div>
@@ -637,7 +660,13 @@ R"rawliteral(
             </div>
             <div class='row'><div id='btn-back' class='btn'>BWD</div></div>
           </div>
-          <div class='pad inert' aria-hidden='true'>
+                            <div class='speed-rail'>
+          <label class='lim'>255</label>
+          <input id='s' type='range' min='100' max='255' step='5' value='170' aria-label='Speed'>
+          <span id='speed' class='val'></span>
+          <label class='lim'>100</label>
+        </div>
+        <div class='pad inert' aria-hidden='true'>
             <div class='row'><div class='btn'>FWD</div></div>
             <div class='row'>
               <div class='btn'>LFT</div>
@@ -647,14 +676,7 @@ R"rawliteral(
             <div class='row'><div class='btn'>BWD</div></div>
           </div>
         </div>
-        <div class='row speed-row'>
-          <div class='range-wrap'>
-            <label class='lim'>100</label>
-            <input id='s' type='range' min='100' max='255' step='5' value='170' aria-label='Speed'>
-            <span id='speed' class='val'></span>
-            <label class='lim'>255</label>
-          </div>
-        </div>
+
       </div>
 <aside class='side side-r'>
         <span>IP: <b id='ip'>--</b></span>

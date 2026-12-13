@@ -2,6 +2,21 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.20 (2026-12-14) - webpage layout: pads at the ends, vertical speed slider
+
+Layout only; no protocol, mode, or script change. All element ids
+unchanged (`id='s'`, `id='speed'` moved, not duplicated).
+
+Landscape now: side data columns are narrow (wide screens 120 px max,
+phones 92 px) and their text sits toward the middle (left column
+right-aligned, right column left-aligned). Both D-pads sit at the ends
+(`.pads` space-between). The horizontal bottom speed row is replaced by a
+vertical speed rail exactly between the two pads: 255 at the top, the
+value in the middle, 100 at the bottom; up means faster.
+
+Owner device test owed: phone landscape - pads at thumb reach, slider
+drag works (value follows, car speed changes), side texts readable.
+
 ## 3.0.19 (2026-12-12)
 
 Three faults from the 3.0.18 device test, all fixed:
