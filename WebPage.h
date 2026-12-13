@@ -81,10 +81,15 @@ R"rawliteral(
         h1{font-size:13px;margin:2px 0 0;font-weight:700}
         .top-selects{margin:4px 0 2px}
         select{height:38px;font-size:13px;padding:0 8px;font-weight:600}
-        .stage{flex-direction:row;align-items:stretch;gap:8px;min-height:0;overflow:hidden}
+        /* T-71 (owner 2026-12-14): the data columns left the stage edges —
+           they now sit in the MIDDLE, one each side of the speed slider, so
+           the two D-pads reach the screen ends (4 px buffer each side). The
+           .pads row is [pad | data | slider | data | pad]; the slider stays
+           the exact centre of the row. Portrait keeps the ribbons above. */
+        .stage{flex-direction:row;align-items:stretch;gap:0;min-height:0;overflow:hidden}
         .frame{height:100vh;height:100dvh}
         .stage{height:calc(100dvh - 96px)}
-        .side{flex:0 0 clamp(96px,13vw,120px);flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:3px;font-size:10px;color:#aab;border-bottom:none;padding:0 2px;min-width:0;max-width:120px;overflow:hidden;font-weight:500}
+        .side{flex:0 0 84px;flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:3px;font-size:10px;color:#aab;border-bottom:none;padding:0 2px;min-width:0;max-width:84px;overflow:hidden;font-weight:500}
         .side-l{align-items:flex-end;text-align:right}
         .side-r{align-items:flex-start;text-align:left}
         /* U-142: a long SSID / IP / REPLY= used to grow past this column instead
@@ -92,7 +97,7 @@ R"rawliteral(
            and ellipsise so every value stays inside the pane. */
         .side span{display:block;line-height:1.18;min-width:0;max-width:100%;overflow:hidden;overflow-wrap:anywhere;white-space:normal}
         .side b{display:inline;color:#fff;font-weight:600;max-width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left}
-        .controls{flex:1;min-width:0;justify-content:center;align-items:center;padding:2px 0}
+        .controls{flex:1;min-width:0;width:100%;justify-content:center;align-items:center;padding:2px 4px}
         .row{flex:1;width:100%;margin:2px 0;align-items:stretch}
         .speed-row{flex:0 0 auto;margin:4px 0 2px}
         /* S-15: smaller max width per tile so two pads fit the middle band on a
@@ -103,7 +108,7 @@ R"rawliteral(
         .range-wrap .val{min-width:38px;font-size:13px;font-weight:700}
         .range-wrap .lim{font-size:10px;color:#888}
         .small{font-size:9px;color:#888;margin-top:1px}
-        .pads{justify-content:space-between;padding:0 2px}
+        .pads{justify-content:space-between;gap:4px;padding:0 4px}
         .pad{max-width:360px}
         .speed-rail{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;gap:4px;padding:0 2px}
         .speed-rail input[type=range]{writing-mode:vertical-lr;direction:rtl;width:10px;height:min(46dvh,340px);flex:0 0 auto;-webkit-appearance:none;appearance:none;border-radius:5px;border:1px solid #444;background:#333}
@@ -126,11 +131,11 @@ R"rawliteral(
         select{height:34px;font-size:12px;padding:0 6px}
         #fsbtn{height:34px;font-size:11px;padding:0 7px}
         .stage{height:calc(100dvh - 82px);gap:4px}
-        .side{flex:0 0 92px;max-width:92px;font-size:9px;line-height:1.15;gap:2px;padding:0 1px}
+        .side{flex:0 0 76px;max-width:76px;font-size:9px;line-height:1.15;gap:2px;padding:0 1px}
         .side span{line-height:1.15}
         /* Keep BOTH d-pads (owner: the 4WD4M page must mirror the dual deck).
            Tight rails + smaller tiles let the two crosses share the middle. */
-        .pads{justify-content:space-between;gap:8px;padding:0 2px}
+        .pads{justify-content:space-between;gap:4px;padding:0 4px}
         .pad{max-width:300px}
         .speed-rail{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;gap:4px;padding:0 2px}
         .speed-rail input[type=range]{writing-mode:vertical-lr;direction:rtl;width:10px;height:min(52dvh,320px);flex:0 0 auto;-webkit-appearance:none;appearance:none;border-radius:5px;border:1px solid #444;background:#333}
@@ -638,12 +643,6 @@ R"rawliteral(
     <!-- ROUND-11 (T-69): the stage holds the data SIDES + the control cross.
          Portrait: both ribbons render above the D-pad; landscape: they flank it. -->
     <div class='stage'>
-      <aside class='side side-l'>
-        <span>Status: <b id='status'>...</b></span>
-        <span>Mode: <b id='mode'>...</b></span>
-        <span>Signal: <b id='signal'>--</b></span>
-        <span>Uptime: <b id='uptime'>--:--</b></span>
-      </aside>
       <div class='controls'>
         <!-- S-15: the app's DualDpad for 4WD4M is a full cross on the LEFT and a
              second pad on the right that is drawn but inert (enabledZones(false)
@@ -660,12 +659,27 @@ R"rawliteral(
             </div>
             <div class='row'><div id='btn-back' class='btn'>BWD</div></div>
           </div>
+          <aside class='side side-l'>
+            <span>Status: <b id='status'>...</b></span>
+            <span>Mode: <b id='mode'>...</b></span>
+            <span>Signal: <b id='signal'>--</b></span>
+            <span>Uptime: <b id='uptime'>--:--</b></span>
+          </aside>
                             <div class='speed-rail'>
           <label class='lim'>255</label>
           <input id='s' type='range' min='100' max='255' step='5' value='170' aria-label='Speed'>
           <span id='speed' class='val'></span>
           <label class='lim'>100</label>
         </div>
+        <aside class='side side-r'>
+          <span>IP: <b id='ip'>--</b></span>
+          <span>SSID: <b id='ssid'>--</b></span>
+          <span>Hotspot: <b id='apname'>--</b></span>
+          <span>Bcast: <b id='bcast'>--</b></span>
+          <span>Heap: <b id='heap'>--</b></span>
+          <span>Conn: <b id='conn'>...</b></span>
+          <span id='rst-wrap' style='display:none'>Last restart: <b id='rst'>--</b></span>
+        </aside>
         <div class='pad inert' aria-hidden='true'>
             <div class='row'><div class='btn'>FWD</div></div>
             <div class='row'>
@@ -678,15 +692,6 @@ R"rawliteral(
         </div>
 
       </div>
-<aside class='side side-r'>
-        <span>IP: <b id='ip'>--</b></span>
-        <span>SSID: <b id='ssid'>--</b></span>
-        <span>Hotspot: <b id='apname'>--</b></span>
-        <span>Bcast: <b id='bcast'>--</b></span>
-        <span>Heap: <b id='heap'>--</b></span>
-        <span>Conn: <b id='conn'>...</b></span>
-        <span id='rst-wrap' style='display:none'>Last restart: <b id='rst'>--</b></span>
-      </aside>
     </div>
 
     <p class='small'>Speed 100&#8211;255 (car floor). Hold a button to move; release to stop.</p>

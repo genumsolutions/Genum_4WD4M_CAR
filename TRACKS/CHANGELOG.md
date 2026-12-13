@@ -2,6 +2,16 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.22 (2026-12-14) - webpage layout: data in the middle, pads at the ends
+
+Landscape only; no protocol, mode, or script change. The two data blocks
+moved out of the far edges into the middle row, one each side of the
+vertical speed slider (pad | data | slider | data | pad). The slider
+stays the exact centre. Both D-pads now reach the screen ends with a
+4 px buffer. All element ids unchanged (`id='s'`, `id='speed'` moved,
+not duplicated). Webpage JS gate PASS, contract 0 gate failures.
+Owner device test owed: landscape on the car page.
+
 ## 3.0.21 (2026-12-14) - ecosystem equalization with 2WD1M
 
 - Version number aligned with 2WD1M (3.0.21). No drive or link code change.
