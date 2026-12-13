@@ -2,6 +2,14 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.21 (2026-12-14) - ecosystem equalization with 2WD1M
+
+- Version number aligned with 2WD1M (3.0.21). No drive or link code change.
+- Copied generic tools from 2WD1M: `tools/serial_log.py` (passive listen,
+  no reset) and `.github/workflows/scripts/compile-retry.sh`.
+- Drive stays different by design: 4WD tank drive, no steering servo.
+  Link stays the same shape: Classic Bluetooth or Wi-Fi, one at a time.
+
 ## 3.0.20 (2026-12-14) - webpage layout: pads at the ends, vertical speed slider
 
 Layout only; no protocol, mode, or script change. All element ids
