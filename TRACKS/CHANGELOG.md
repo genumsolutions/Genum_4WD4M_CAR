@@ -2,6 +2,40 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.24 (2026-12-14) - external router add from the app now joins (freeze valve removed)
+
+- Owner 4WD retest (3.0.23): everything works - reset confirmed, Bluetooth,
+  own hotspot, no freeze, no bottom-message shift. One fault left: adding or
+  switching an external router from the app does not connect on this car
+  (2WD1M does the same thing fine). On the add, the app showed no message and
+  both method/connect buttons stayed dull until the owner left the tab and
+  came back.
+- **Cause:** the Wi-Fi work in `handle()` still sat behind the low-memory
+  freeze valve (`wifiApiFrozen`, 29 kB floor / 30 kB resume). With Bluetooth
+  up this car idles at ~20.6 kB (3.0.23 boot log: `[LINK] BT live - HTTP/WS/
+  mDNS parked`, free=20608), so `server.handleClient()` and `ws.loop()` were
+  skipped. The app's add never reached the router handler, no `ROUTERS;ADDED`
+  reply went back, and the app sat on its 6 s wait. Leaving the tab remounts
+  the panel, which is why the buttons looked alive again.
+- 2WD1M had already removed this valve on 2026-12-13 (its comment: serving at
+  ~20 kB is the state that has always served the page). This car never got
+  that change.
+- **Fix (this car only, 2WD1M untouched):** the freeze/resume valve is gone
+  from `handle()`. `server.handleClient()`, `ws.loop()` and
+  `updateApPowerPolicy()` always run when the web layer is up; the
+  `wifiApiOk` guards on the mDNS/AP-health/AP-retry/TX-power/extra/status
+  blocks are gone with it. Nothing else changed: `radioOffForBt()` still
+  takes the radio down while Bluetooth owns the link (so no join is attempted
+  against a dead driver), the one-radio-at-a-time rule, the 32 kB STA floor in
+  `switchRadioMayRun()`, the station-edge log and the brownout detector all
+  stay as they were.
+- Evidence: contract **0 gate failures**, webpage check **PASS**, compile
+  exit 0 - Sketch 1,843,190 B (58%), RAM 79,404 B (24%); bin contains only
+  `3.0.24`.
+- **Status: NOT flashed, NOT device-tested.** Device row owed: add an
+  external router from the app over Bluetooth, the app shows "Saved" and
+  then "joining", the car joins and answers on that router.
+
 ## 3.0.23 (2026-12-14) - reset reply on both links; Wi-Fi fully off while Bluetooth owns the link; router delete clears the saved pair
 
 - Owner 4WD bench test: reset wiped and rebooted, but the app said the reset

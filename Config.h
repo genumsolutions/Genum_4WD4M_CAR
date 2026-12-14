@@ -13,7 +13,7 @@
 #define FW_NAME    "4WD4M Car"
 
 // Firmware version (bump on every release; notes in TRACKS/CHANGELOG.md).
-#define FW_VERSION "3.0.23"  // see TRACKS/CHANGELOG.md
+#define FW_VERSION "3.0.24"  // see TRACKS/CHANGELOG.md
 
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 

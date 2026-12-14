@@ -1836,17 +1836,12 @@ void WebServerComm::joinedSsid(char* out, size_t outLen) const {
 void WebServerComm::handle() {
   crashRtcMark("web");
 
-  // Wi-Fi driver budget. With Bluetooth live (classic BT ~104 kB) and the own
-  // softAP up (~58 kB) the car sits at ~20 kB free, and esp_wifi cannot even
-  // post to its own task there: "failed to post wifi task" repeats, "fail to
-  // alloc timer, type=9" follows, and the car panics with LoadProhibited
-  // (3.0.16, crash=6, phase 'wifi-scan'). Below the floor the car therefore
-  // makes NO Wi-Fi API call at all - the beacon needs no heap and stays up.
-  // Hysteresis: enter below WIFI_API_HEAP_FLOOR_BYTES, leave only above
-  // WIFI_API_HEAP_RESUME_BYTES. Without the band the heap bouncing
-  // 20.2<->22.7 kB (BT advertise cycling) produced 432 frozen/resumed pairs
-  // in one device test and re-parked/reopened the serving stack every pass.
-  static bool wifiApiFrozen = false;
+  // No heap bail here. handleClient() and ws.loop() are the ONLY way a Wi-Fi
+  // command reaches the car, and the only way an app/browser WebSocket completes
+  // its handshake - so skipping them below a heap floor does not protect the
+  // run-time, it silently disconnects the transport ("connects, then nothing").
+  // The floor lives inside broadcastStatus(), time-boxed, where a defer costs
+  // cadence and never the link.
   const unsigned freeHeapNow = ESP.getFreeHeap();
   // A phone on the hotspot must find serving UP: it dials HTTP/WS right
   // after associating, and below the floor apStationPresent() reads only
@@ -1862,33 +1857,20 @@ void WebServerComm::handle() {
     FW_LOG("[WIFI] AP station %s (free=%u)\n", stationNow ? "joined" : "left",
            freeHeapNow);
   }
-  if (!wifiApiFrozen && !stationNow && freeHeapNow < WIFI_API_HEAP_FLOOR_BYTES) {
-    wifiApiFrozen = true;
-    FW_LOG("[WIFI] API frozen: free=%u < floor=%u (beacon only until heap returns)\n",
-           freeHeapNow, static_cast<unsigned>(WIFI_API_HEAP_FLOOR_BYTES));
-    // Freeing the serving stack buys ~7 kB (19.9 kB -> 27.4 kB); with the AP
-    // suspended while Bluetooth runs this path is a last-resort guard only.
-    parkServingForBt();
-  } else if (wifiApiFrozen &&
-             (stationNow ||
-              ((freeHeapNow >= WIFI_API_HEAP_RESUME_BYTES &&
-                (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MIN_MS) ||
-               (millis() - servingParkedAtMs_) >= WIFI_API_PARK_MAX_MS))) {
-    wifiApiFrozen = false;
-    FW_LOG("[WIFI] API resumed: free=%u\n", freeHeapNow);
-    // The park above (or suspendAP) stopped the listeners; bring serving
-    // back on this same edge, or the page/WS stay dead until some other
-    // path happens to restore them.
-    if (servingParked_ && !apSuspended_) restoreServingAfterBt();
-  }
-  const bool wifiApiOk = !wifiApiFrozen;
+  // 2026-12-14 (owner device test, ported from 2WD 2026-12-13): the
+  // heap-driven freeze/resume valve is GONE. With both radios up, free heap
+  // sits at ~20-27 kB -- just under the 29 kB floor -- so the valve froze the
+  // web layer, the resume freed ~0.6 kB, and it froze again on the next pass.
+  // A Wi-Fi dial then landed on a dead listener ("the car did not answer at
+  // that address") and every command stalled behind the churn. Serving at
+  // ~20 kB is the state that has always served this page, and the brownout
+  // detector is untouched, so the car now always serves. The one radio at a
+  // time rule (see radioOffForBt) is what buys the heap back.
 
-  if (wifiApiOk && serverRunning) server.handleClient();
-
+  if (serverRunning) server.handleClient();
   esp_task_wdt_reset();
-  if (wifiApiOk) ws.loop();
-
-  if (wifiApiOk) updateApPowerPolicy();
+  ws.loop();
+  updateApPowerPolicy();
 
   if (pendingModeBuf[0] != '\0') {
     unsigned long now = millis();
@@ -1901,11 +1883,10 @@ void WebServerComm::handle() {
   // STA-join watchdog (2026-12-12 device test: the router join vanished
   // after rejoin/begin with no timeout, retry or give-up line ever printed).
   // Root cause: the whole resolve/timeout/retry block below sat inside
-  // `if (wifiApiOk)`, and once Bluetooth came up mid-join the heap fell
-  // under the freeze floor, so the block never ran again - the join stayed
   // "in progress" forever, silently. The block now runs whenever the web
-  // layer is up; the freeze still gates the allocating serving stack
-  // (server.handleClient / ws.loop / AP power policy / scans), but
+  // layer is up; resolving a join that was already begun is only a status
+  // poll plus bookkeeping, and a driver that has already begun its
+  // association either connects or times out regardless of our heap.
   // resolving a join that was already begun is only a status poll plus
   // bookkeeping, and a driver that has already begun its association
   // either connects or times out regardless of our heap.
@@ -2007,7 +1988,7 @@ void WebServerComm::handle() {
 
   {
     const unsigned long nowMs = millis();
-    if (wifiApiOk && mdnsPending_ && !staBusy() &&
+    if (mdnsPending_ && !staBusy() &&
         nowMs - lastMdnsRetryMs_ >= MDNS_RETRY_INTERVAL_MS) {
       lastMdnsRetryMs_ = nowMs;
       startMdns();
@@ -2017,7 +1998,7 @@ void WebServerComm::handle() {
   {
     static unsigned long lastApHealthMs = 0;
     const unsigned long apHealthNow = millis();
-    if (wifiApiOk && wifiEnabled_ && apRunning_ && !staBusy() &&
+    if (wifiEnabled_ && apRunning_ && !staBusy() &&
         apHealthNow - lastApHealthMs >= AP_HEALTH_INTERVAL_MS) {
       lastApHealthMs = apHealthNow;
       if (WiFi.softAPIP() == IPAddress(0, 0, 0, 0)) {
@@ -2033,7 +2014,7 @@ void WebServerComm::handle() {
   {
     const unsigned long apNow = millis();
 
-    if (wifiEnabled_ && !apRunning_ && !apSuspended_ && wifiApiOk &&
+    if (wifiEnabled_ && !apRunning_ && !apSuspended_ &&
         apNow - lastApRetryMs_ >= AP_RETRY_INTERVAL_MS) {
 
       if (staBusy()) {
@@ -2045,7 +2026,7 @@ void WebServerComm::handle() {
     }
   }
 
-  if (wifiApiOk && apTxPowerLow_ && millis() > WIFI_BOOT_SETTLE_MS) {
+  if (apTxPowerLow_ && millis() > WIFI_BOOT_SETTLE_MS) {
     apTxPowerLow_ = false;
     WiFi.setTxPower(WIFI_POWER_17dBm);
   }
@@ -2053,14 +2034,14 @@ void WebServerComm::handle() {
   static unsigned long lastExtraMs = 0;
   const unsigned long EXTRA_INTERVAL = 500;
   unsigned long now = millis();
-  if (wifiApiOk && now - lastExtraMs >= EXTRA_INTERVAL) {
+  if (now - lastExtraMs >= EXTRA_INTERVAL) {
     lastExtraMs = now;
     updateExtraInfo();
   }
 
   static unsigned long lastStatusMs = 0;
   const unsigned long STATUS_INTERVAL = 1000;
-  if (wifiApiOk && now - lastStatusMs >= STATUS_INTERVAL) {
+  if (now - lastStatusMs >= STATUS_INTERVAL) {
     lastStatusMs = now;
 
     broadcastStatus();
