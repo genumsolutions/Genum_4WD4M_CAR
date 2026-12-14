@@ -32,7 +32,13 @@ Per-release firmware notes, newest first.
 - Evidence: contract **0 gate failures**, webpage check **PASS**, compile
   exit 0 - Sketch 1,843,190 B (58%), RAM 79,404 B (24%); bin contains only
   `3.0.24`.
-- **Status: NOT flashed, NOT device-tested.** Device row owed: add an
+- **Flashed 2026-12-14** (app-only at `0x10000`, COM3, chip MAC
+  `08:b6:1f:98:2f:f4`): 1843344 B, `Hash of data verified`, exit 0. Boot read
+  25 s clean: `boot=8 crash=0 POWER_ON`, `Restored mode=4WD4M`, own AP
+  `4WD4MCar_WiFi` at 192.168.245.1, Bluetooth `4WD4M Car`, no PANIC. Logs:
+  `organize/logs/4wd-flash-3024-2026-12-14.log`,
+  `organize/logs/4wd-boot-3024-2026-12-14.log`.
+- **Status: flashed, NOT device-tested.** Device row owed: add an
   external router from the app over Bluetooth, the app shows "Saved" and
   then "joining", the car joins and answers on that router.
 
