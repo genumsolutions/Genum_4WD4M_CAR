@@ -3,6 +3,11 @@
 > Owner-at-the-bench sheets. Test order per standing rule: physical remote first — EXCEPT this
 > car, until O-3 (remote pairing update for `4WD4M Car`) lands → app-first for round 1.
 
+## 2026-12-14 landscape webpage check — PASS (owner report)
+
+- [x] **Landscape webpage on phone.** Open the car webpage in landscape.
+  Pads sit at the ends. Slider drag works. PASS 2026-12-14 (owner report).
+
 ## 2026-12-14 guide round — 4WD4M FW 3.0.24 (owner report: ALL PASS)
 
 > Source: `organize/docs/GUIDE-ALL-TESTS-2026-12-14.md` Part 2. Owner said
