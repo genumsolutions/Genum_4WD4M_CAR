@@ -38,9 +38,9 @@ Per-release firmware notes, newest first.
   `4WD4MCar_WiFi` at 192.168.245.1, Bluetooth `4WD4M Car`, no PANIC. Logs:
   `organize/logs/4wd-flash-3024-2026-12-14.log`,
   `organize/logs/4wd-boot-3024-2026-12-14.log`.
-- **Status: flashed, NOT device-tested.** Device row owed: add an
-  external router from the app over Bluetooth, the app shows "Saved" and
-  then "joining", the car joins and answers on that router.
+- **Status: device-tested 2026-12-14.** The owner added an external
+  router from the app over Bluetooth: the app showed "Saved" and then
+  "joining", and the car joined that router and answered on it.
 
 ## 3.0.23 (2026-12-14) - reset reply on both links; Wi-Fi fully off while Bluetooth owns the link; router delete clears the saved pair
 
@@ -79,9 +79,10 @@ Per-release firmware notes, newest first.
   `nijandangal_2.4` joined at 192.168.1.73, Bluetooth advertising, then BT
   live parked HTTP/WS. Logs: `organize/logs/4wd-flash-3023-2026-12-14.log`,
   `organize/logs/4wd-boot-3023-2026-12-14.log`.
-- **Status: flashed, NOT device-tested.** Owner phone retest owed: reset
-  confirm over Bluetooth; external router add + phone switch (no freeze);
-  delete active router (OLED clears, stays gone after restart).
+- **Status: device-tested 2026-12-14.** The owner retest recorded in
+  the 3.0.24 entry passed: reset confirmed over Bluetooth, external router
+  add and phone switch with no freeze, delete cleared the OLED and stayed
+  gone after a restart.
 
 ## 3.0.22 (2026-12-14) - webpage layout: data in the middle, pads at the ends
 
