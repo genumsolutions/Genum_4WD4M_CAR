@@ -2,6 +2,47 @@
 
 Per-release firmware notes, newest first.
 
+## 3.0.23 (2026-12-14) - reset reply on both links; Wi-Fi fully off while Bluetooth owns the link; router delete clears the saved pair
+
+- Owner 4WD bench test: reset wiped and rebooted, but the app said the reset
+  was not confirmed. Adding an external router, then switching the phone to
+  it, froze the car. Deleting that router over Bluetooth did not show on
+  the OLED, and the saved router came back after a restart.
+- **Reset reply (both cars):** `ModeManager::sendStateOn()` cleared the
+  REPLY text after the FIRST transport write. Wi-Fi writes first, so a
+  Bluetooth `FACTORY;CLEARED` confirm was erased before Bluetooth got it.
+  The REPLY is now cleared in `sendState()` only after BOTH transports
+  wrote.
+- **Router freeze (4WD, ported from 2WD 3.0.19):** 4WD only parked the Wi-Fi
+  server for Bluetooth; the Wi-Fi driver stayed on, so a router join while
+  Bluetooth owned the link starved the loop. 4WD now has
+  `radioOffForBt()` / `radioOnAfterBt()` / `radioDown_`: the Wi-Fi driver is
+  fully off while Bluetooth serves, an owed router rejoin runs on return,
+  `staJoinInProgress()` returns false while the radio is down, and the loop
+  does not pump `handle()` while down. Arbitration and the `LINK;DROP` hook
+  use radio-off/on. `apStationCount()` is now const.
+- **Router delete (4WD):** deleting the ACTIVE router removed only
+  `last_ok_*` from NVS; `wifi_ssid` / `wifi_pass` survived, so the deleted
+  router loaded again at boot and the OLED stayed stale. DEL of the active
+  router now also removes `wifi_ssid` / `wifi_pass`.
+- Gate rule updated in `tools/check-firmware-contract.mjs` only (assertions
+  kept): the `boot-transport-policy` pattern now accepts the `radioDown`
+  loop guard, and the owed-rejoin comparison in `radioOffForBt()` is written
+  with no spaces so the `sta-retry-heap` anchor still finds the real retry
+  branch in `handle()`.
+- Evidence: contract 0 gate failures, webpage PASS. Build (local core
+  3.3.12, huge_app): Sketch 1843750 B (58%); bin contains only 3.0.23.
+  CI (core 4.0.0) success, run 49237222132. Commit `4b316bd`.
+- **Flashed 2026-12-14:** COM3, MAC `08:b6:1f:98:2f:f4` confirmed, app-only
+  at 0x10000, 110.4 s, `Hash of data verified`, exit 0. Boot read clean:
+  boot=7, POWER_ON, crash=0, mode 4WD4M, own AP 4WD4MCar_WiFi, saved router
+  `nijandangal_2.4` joined at 192.168.1.73, Bluetooth advertising, then BT
+  live parked HTTP/WS. Logs: `organize/logs/4wd-flash-3023-2026-12-14.log`,
+  `organize/logs/4wd-boot-3023-2026-12-14.log`.
+- **Status: flashed, NOT device-tested.** Owner phone retest owed: reset
+  confirm over Bluetooth; external router add + phone switch (no freeze);
+  delete active router (OLED clears, stays gone after restart).
+
 ## 3.0.22 (2026-12-14) - webpage layout: data in the middle, pads at the ends
 
 Landscape only; no protocol, mode, or script change. The two data blocks
