@@ -3,6 +3,21 @@
 > Owner-at-the-bench sheets. Test order per standing rule: physical remote first — EXCEPT this
 > car, until O-3 (remote pairing update for `4WD4M Car`) lands → app-first for round 1.
 
+## 2026-12-14 guide round — 4WD4M FW 3.0.24 (owner report: ALL PASS)
+
+> Source: `organize/docs/GUIDE-ALL-TESTS-2026-12-14.md` Part 2. Owner said
+> "everything passed properly" on 2026-12-14. This records only the guide
+> tests below. Older rows that need extra readings (serial, `/status`
+> values) stay open until those readings are recorded.
+
+- [x] **Guide Test 1 — external router add over Bluetooth.** PASS 2026-12-14 (owner report).
+- [x] **Guide Test 2 — phone on that router, Wi-Fi link holds 30 s.** PASS 2026-12-14 (owner report).
+- [x] **Guide Test 3 — delete active router over Bluetooth; OLED clears; stays gone after restart.** PASS 2026-12-14 (owner report).
+- [x] **Guide Test 4 — reset confirm over Bluetooth.** PASS 2026-12-14 (owner report).
+- [x] **Guide Test 5 — bottom message does not move the screen.** PASS 2026-12-14 (owner report).
+- [x] **Guide Test 6 — Connectivity fills the screen to the bottom line.** PASS 2026-12-14 (owner report).
+
+
 ## 2026-12-05 round — 3.0.8 flashed (version only; U-144 rows still open)
 
 > Owner uploaded the 3.0.8 tree on 2026-12-05 and reports the OLED showing 3.0.8.
