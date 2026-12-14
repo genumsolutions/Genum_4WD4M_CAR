@@ -165,6 +165,9 @@ void setup() {
       linkIdleSinceMs = 0;
       // The app closes Bluetooth and dials the WS ~350 ms later, so the hotspot
       // and the page must be back NOW, not after the idle hold.
+      // 2026-12-14: radioOnAfterBt() also brings the radio back if the BT
+      // session had powered it down; resumeAP() covers the plain park.
+      webServerComm.radioOnAfterBt();
       webServerComm.resumeAP();
       webServerComm.restoreServingAfterBt();
       modeManager.onLinkLost();
@@ -354,12 +357,14 @@ static void arbitrateLinkOwnership() {
     if (!btParked || wifiParked) {
       btParked = true;
       if (wifiParked) {
-
-        webServerComm.resumeAP();
+        // 2026-12-14: the radio went OFF for Bluetooth; put it back properly
+        // (2WD pattern) instead of a bare resumeAP().
+        webServerComm.radioOnAfterBt();
         wifiParked = false;
       }
       // The phone is on the hotspot: bring the page/WS stack back now that
-      // Bluetooth's ~104 kB has been released.
+      // Bluetooth's ~104 kB has been released. (radioOnAfterBt above already
+      // resumed the AP; restoreServingAfterBt only re-proves the stack.)
       webServerComm.restoreServingAfterBt();
       webServerComm.setOtherLinkParked(true);
       Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
@@ -385,7 +390,9 @@ static void arbitrateLinkOwnership() {
       // while Bluetooth ran, and a second Wi-Fi connect had no WS listener.
       // The hotspot is suspended (frees ~58 kB) and resumeAP() puts it back the
       // moment Bluetooth lets go, including the app's explicit LINK;DROP;BT.
-      webServerComm.suspendAP();
+      // 2026-12-14: radio OFF, not just parked (2WD pattern) - see
+      // WebServerComm::radioOffForBt().
+      webServerComm.radioOffForBt();
       Serial.printf("[LINK] Bluetooth owns the link - own AP parked for "
                     "Wi-Fi takeover (free=%u)\n",
                     static_cast<unsigned>(ESP.getFreeHeap()));
@@ -400,7 +407,8 @@ static void arbitrateLinkOwnership() {
   }
   if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
   if (wifiParked) {
-    webServerComm.resumeAP();
+    // 2026-12-14: radio back ON after Bluetooth (2WD pattern).
+    webServerComm.radioOnAfterBt();
     wifiParked = false;
   }
   webServerComm.restoreServingAfterBt();
@@ -435,7 +443,10 @@ void loop() {
     lastMode = current;  // drive-mode changes never touch transports
   }
 
-  if (webUp) {
+  // 2026-12-14 (2WD pattern): never pump Wi-Fi work while Bluetooth owns the
+  // link and the radio is OFF. webUp stays true, so handle() would run the
+  // rejoin machines against a dead driver for the whole Bluetooth session.
+  if (webUp && !webServerComm.radioDown()) {
     crashRtcMark("web");
     webServerComm.handle();
   }

@@ -446,6 +446,10 @@ bool WebServerComm::pageServerMustBeHeld() const {
 
   if (scanBusy_) return true;
 
+  // 2026-12-14 (2WD parity): a phone joined to the own hotspot must get the
+  // real page, not the ghost, even while the heap gate would hold it.
+  if (apRunning_ && apStationCount() > 0) return false;
+
   unsigned free = ESP.getFreeHeap();
 
   if (free > PAGE_SERVE_HEAP_RESERVE_BYTES) return false;
@@ -790,6 +794,12 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
           wprefs.begin("botcfg", false);
           wprefs.remove("last_ok_ssid");
           wprefs.remove("last_ok_pass");
+          // 2026-12-14 (owner device test): deleting the ACTIVE router must
+          // also erase the stored active pair (wifi_ssid/wifi_pass), or the
+          // next boot loads the deleted router again and the OLED keeps
+          // showing it. The ROUTERS;CLEAR path already removed both.
+          wprefs.remove("wifi_ssid");
+          wprefs.remove("wifi_pass");
           wprefs.end();
         }
         snprintf(reply, sizeof(reply), "ROUTERS;DELETED;%s", ssid);
@@ -1635,6 +1645,53 @@ int WebServerComm::linkCapCode() const {
   return ESP.getFreeHeap() >= LINK_ADMISSION_FLOOR_BYTES ? 1 : 0;
 }
 
+// 2026-12-14 (owner device test, ported from 2WD): Wi-Fi and Bluetooth are
+// never used in parallel. suspendAP() only parks the beacon; the Wi-Fi driver
+// and its heap stay up, so with Bluetooth serving the car still ran both
+// radios (free heap ~27 kB, web layer starved) and a router join froze it.
+// radioOffForBt() stops every join machine BEFORE the driver dies and marks
+// the rejoin owed; radioOnAfterBt() puts the saved mode back and runs the
+// owed rejoin through the normal step machine. The owner's Wi-Fi setting is
+// never changed by either.
+void WebServerComm::radioOffForBt() {
+  if (radioDown_) return;
+  rejoinStep_ = REJOIN_STEP_IDLE;
+  giveUpStep_ = GIVEUP_IDLE;
+  connectingPending_ = false;
+  retryBeginPending_ = false;
+  bootScanArmed_ = false;
+  bootScanKicked_ = false;
+  pendingRejoin_ = hasStoredWifi_ && !staGiveUpLogged_ &&
+                   staRetryCount_<staRetryCap_;
+  suspendAP();
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  radioDown_ = true;
+  Serial.printf("[LINK] Wi-Fi radio OFF - Bluetooth owns the link (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void WebServerComm::radioOnAfterBt() {
+  if (!radioDown_) return;
+  radioDown_ = false;
+  if (!wifiEnabled_) return;
+  WiFi.mode(WIFI_AP_STA);
+  startOwnAP();
+  // Restart the owed rejoin run from a clean backoff through the normal step
+  // machine (it ends in WiFi.begin(storedSsid_, storedPass_)), never a bare
+  // WiFi.begin(): the driver credentials are gone with the mode drop.
+  if (pendingRejoin_ && hasStoredWifi_) {
+    lastWifiRetryMs_ = millis();
+    rejoinNetwork();
+  } else {
+    startedAsAP = true;
+    WiFi.begin();
+  }
+  resumeAP();
+  Serial.printf("[LINK] Wi-Fi radio ON - both methods offered (free=%u)\n",
+                static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
 void WebServerComm::suspendAP() {
   if (apSuspended_) return;
   apSuspended_ = true;
@@ -1688,9 +1745,14 @@ void WebServerComm::resumeAP() {
                 static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
-uint8_t WebServerComm::apStationCount() { return WiFi.softAPgetStationNum(); }
+uint8_t WebServerComm::apStationCount() const { return WiFi.softAPgetStationNum(); }
 
 bool WebServerComm::staJoinInProgress() const {
+  // 2026-12-14 (ported from 2WD): while the radio is OFF for Bluetooth, an
+  // owed router rejoin is NOT a live join. Reading it as one made arbitration
+  // park Bluetooth ~1 s after every router-case connect, then rejoin, then
+  // repeat. The owed rejoin still runs when the radio returns.
+  if (radioDown_) return false;
   return connectingPending_ || retryBeginPending_ || pendingRejoin_ ||
          rejoinStep_ != REJOIN_STEP_IDLE || giveUpStep_ != GIVEUP_IDLE;
 }

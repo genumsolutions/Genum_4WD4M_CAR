@@ -431,8 +431,14 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
 // Broadcast state to every connected transport (web + aux/Bluetooth).
 // Broadcast state to every connected transport (web + aux/Bluetooth).
 void ModeManager::sendState() {
+  // 2026-12-14 (owner device test): the REPLY= is delivered to BOTH
+  // transports before it is cleared. Clearing it on the first write meant
+  // a reset confirmed over Bluetooth lost its FACTORY;CLEARED line here
+  // (Wi-Fi writes first, even with nobody listening), so the app timed out
+  // and reported "not confirmed" while the car had already wiped + rebooted.
   if (comm_) sendStateOn(*comm_);
   if (auxComm_ && auxComm_ != comm_) sendStateOn(*auxComm_);
+  pendingReply_[0] = '\0';
 }
 
 void ModeManager::sendStateOn(CommInterface& comm) {
@@ -514,7 +520,7 @@ void ModeManager::sendStateOn(CommInterface& comm) {
     snprintf(buf, sizeof(buf), "STATE;MODE=%s;SPD=%d;TRIM=%d;STATUS=%s%s%s;REPLY=%s\n",
              getModeToken(), static_cast<int>(speed_), getTrim(), word,
              registryFor(currentMode_).isStub() ? ";CAP=STUB" : "", wifiKeys, pendingReply_);
-    pendingReply_[0] = '\0';
+    // Cleared in sendState() after BOTH transports wrote (2026-12-14 fix).
   } else {
     snprintf(buf, sizeof(buf), "STATE;MODE=%s;SPD=%d;TRIM=%d;STATUS=%s%s%s\n",
              getModeToken(), static_cast<int>(speed_), getTrim(), word,

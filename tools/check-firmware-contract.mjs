@@ -1072,7 +1072,7 @@ if (!/wifiEnabledAtBoot\s*=\s*webServerComm\.wifiEnabled\(\)/.test(setupBody) ||
   fail("boot-transport-policy", "Bluetooth is gated behind heap admission at boot - reachability can be lost before a link exists");
 } else if (!/if\s*\(\s*wifiEnabledAtBoot\s*\)\s*webServerComm\.armBootAutoJoin\s*\(/.test(setupBody)) {
   fail("boot-transport-policy", "the boot auto-join can run while Wi-Fi is disabled");
-} else if (!/if\s*\(\s*webUp\s*\)\s*\{[\s\S]*?webServerComm\.handle\s*\(\s*\)/.test(bootPolicyLoopBody)) {
+} else if (!/if\s*\(\s*webUp[^\n]*\)\s*\{[\s\S]*?webServerComm\.handle\s*\(\s*\)/.test(bootPolicyLoopBody)) {
   fail("boot-transport-policy", "the loop still pumps the Wi-Fi/HTTP/WS layer while the Wi-Fi transport is down");
 } else {
   pass("boot-transport-policy", "startup honors both persisted toggles, attempts both radios independently, and leaves Bluetooth-only operation free of Wi-Fi work");

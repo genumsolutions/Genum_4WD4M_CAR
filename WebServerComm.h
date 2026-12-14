@@ -200,10 +200,18 @@ public:
 
   void resumeAP();
 
+  // 2026-12-14 (owner device test, ported from 2WD 3.0.19): while Bluetooth
+  // serves, the Wi-Fi radio is OFF (WIFI_OFF), not just parked. The driver
+  // stays alive under suspendAP(), so a router join while Bluetooth is up
+  // froze the car; with the radio off nothing can join or starve.
+  void radioOffForBt();
+  void radioOnAfterBt();
+  bool radioDown() const { return radioDown_; }
+
   // Re-prove and re-open the own hotspot after a failed bring-up pass.
   bool forceApUp();
 
-  uint8_t apStationCount();
+  uint8_t apStationCount() const;
   bool apIsUp();
 
   void setOtherLinkParked(bool parked) { otherLinkParked_ = parked; }
@@ -263,6 +271,8 @@ public:
   uint32_t staConnectedAtMs_;
 
   bool wifiEnabled_ = DEFAULT_WIFI_ENABLED;
+  // 2026-12-14: the Wi-Fi radio is off because Bluetooth owns the link.
+  bool radioDown_ = false;
   bool btEnabled_ = DEFAULT_BT_ENABLED;
   bool bootAutojoin_ = false;
 
