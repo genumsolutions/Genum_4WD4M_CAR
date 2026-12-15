@@ -406,28 +406,42 @@ R"rawliteral(
     function sendCmd(cmd){
       if(ws && ws.readyState===WebSocket.OPEN) ws.send(cmd);
     }
-    var holdInterval = null;
+    var throttleTimer = null;
+    var turnTimer = null;
+    // 2026-12-15 owner lag report (fleet page): one shared 300 ms hold timer
+    // meant a second pad killed the first pad's resends. Throttle (F/B) and
+    // turn (L/R) now resend on separate 50 ms timers. Releasing any pad
+    // still sends S: on this skid-steer car S is the full stop, unchanged.
     function pressDir(dir, el){
       el.classList.add('pressed');
       var cmd = dir.toUpperCase().charAt(0);
       sendCmd(cmd);
-      if (holdInterval) clearInterval(holdInterval);
-      holdInterval = setInterval(function(){ sendCmd(cmd); }, 300);
+      if (dir === 'left' || dir === 'right') {
+        if (turnTimer) clearInterval(turnTimer);
+        turnTimer = setInterval(function(){ sendCmd(cmd); }, 50);
+      } else {
+        if (throttleTimer) clearInterval(throttleTimer);
+        throttleTimer = setInterval(function(){ sendCmd(cmd); }, 50);
+      }
     }
-    function releaseDir(el){
+    function releaseDir(dir, el){
       el.classList.remove('pressed');
-      if (holdInterval) { clearInterval(holdInterval); holdInterval = null; }
+      if (dir === 'left' || dir === 'right') {
+        if (turnTimer) { clearInterval(turnTimer); turnTimer = null; }
+      } else {
+        if (throttleTimer) { clearInterval(throttleTimer); throttleTimer = null; }
+      }
       sendCmd("S");
     }
     function attachHold(id, dir){
       var el = document.getElementById(id);
       if(!el) return;
       el.addEventListener('mousedown', function(e){ e.preventDefault(); pressDir(dir, el); });
-      el.addEventListener('mouseup',   function(e){ e.preventDefault(); releaseDir(el); });
-      el.addEventListener('mouseleave',function(e){ e.preventDefault(); releaseDir(el); });
+      el.addEventListener('mouseup',   function(e){ e.preventDefault(); releaseDir(dir, el); });
+      el.addEventListener('mouseleave',function(e){ e.preventDefault(); releaseDir(dir, el); });
       el.addEventListener('touchstart',function(e){ e.preventDefault(); pressDir(dir, el); }, {passive:false});
-      el.addEventListener('touchend',  function(e){ e.preventDefault(); releaseDir(el); }, {passive:false});
-      el.addEventListener('touchcancel',function(e){ e.preventDefault(); releaseDir(el); }, {passive:false});
+      el.addEventListener('touchend',  function(e){ e.preventDefault(); releaseDir(dir, el); }, {passive:false});
+      el.addEventListener('touchcancel',function(e){ e.preventDefault(); releaseDir(dir, el); }, {passive:false});
     }
     var lastSlider=0;
     // T-51 slider throttle + T-61 (round-8): the DISPLAYED speed value and the

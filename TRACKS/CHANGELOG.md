@@ -2,7 +2,23 @@
 
 Per-release firmware notes, newest first.
 
-## 3.0.24 (2026-12-14) - external router add from the app now joins (freeze valve removed)
+## 3.0.25 (2026-12-15) - one-control lock + fast webpage timers
+
+- Fleet twin of 2WD1M 3.0.24 (owner lag report 2026-12-15: controls laggy,
+  app + webpage drove in parallel and fought).
+- **Page:** throttle (compared to the 4WD car this timer also covers F/B)
+  and turn (L/R) held-buttons now resend on separate 50 ms timers. Before,
+  one shared 300 ms timer meant the second pad killed the first pad's
+  resends. Releasing any pad still sends S (full stop on this car).
+- **One-control lock (`ModeManager`):** first drive source owns the car;
+  the other source's drive/SPD/`#` commands are ignored until stop
+  (S / SPD0) or the 2 s failsafe silence releases the lock. Stop always
+  works. Setup and connection commands unchanged. Motor ramp, servo slew
+  logic (unused here), and 1.5 s STATE broadcast unchanged (owner chose safe).
+- Evidence: webpage JS PASS, firmware contract 0 gate failures.
+  Not flashed in this step; owner flash + device test owed.
+
+## ## 3.0.24 (2026-12-14) - external router add from the app now joins (freeze valve removed)
 
 - Owner 4WD retest (3.0.23): everything works - reset confirmed, Bluetooth,
   own hotspot, no freeze, no bottom-message shift. One fault left: adding or

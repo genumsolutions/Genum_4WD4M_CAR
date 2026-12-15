@@ -270,6 +270,27 @@ static void trimWhitespace(char* s) {
 // WIFICFG, FACTORY;RESET, TIME and LOG all ride this hook.
 // One command path for every transport: drive verbs, LINK;DROP, ROUTERS,
 // WIFICFG, FACTORY;RESET, TIME and LOG all ride this hook.
+// One-control lock (owner approval 2026-12-15, fleet item): first drive
+// source owns the car; the other source's DRIVE tokens are ignored (honest
+// OLED note, no state change, no failsafe-clock refresh) until the owner
+// stops or goes silent past FAILSAFE_TIMEOUT_MS (checkFailsafe releases).
+// Stop tokens never reach this gate. Setup/connection/state tokens never
+// reach this gate either. Connection code untouched.
+bool ModeManager::driveLockAllows(CmdSource src) {
+  if (!driveLockHeld_) {
+    driveOwner_ = src;
+    driveLockHeld_ = true;
+    return true;
+  }
+  if (driveOwner_ == src) return true;
+  snprintf(statusText_, STATUS_TEXT_LEN, "Cmd Ignored (other control)");
+  if (oled_) {
+    oled_->draw(statusText_, speed_, isConnectedNow(), modeToString(currentMode_),
+                extraInfo_);
+  }
+  return false;
+}
+
 void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
   if (!cmdC) return;
   char cmdBuf[128];
@@ -310,14 +331,32 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
 
   if (registryFor(currentMode_).usesSignedSpd && !isCurrentModeStub()) {
 
-    if ((src == CmdSource::WIRE || registryFor(currentMode_).acceptsBtDrive) &&
-        g_2wd1mHandler.handleCommand(cmdBuf, motor_, speed_, this)) {
-      lastCommandTimeMs_ = nowFn_();
-      failsafeActive_ = false;
-      readyDisplayed_ = false;
-      return;
+    if ((src == CmdSource::WIRE || registryFor(currentMode_).acceptsBtDrive)) {
+      // One-control lock (owner approval 2026-12-15): gate only real drive
+      // tokens (SPD/SERVO/S); unknown tokens must not claim the lock. Stop
+      // tokens (S, SPD0) always pass and release the lock on success.
+      const bool isDriveToken =
+          (strncasecmp(cmdBuf, "SPD", 3) == 0) ||
+          (strncasecmp(cmdBuf, "SERVO", 5) == 0) ||
+          (cmdBuf[0] != '\0' && cmdBuf[1] == '\0' &&
+           (cmdBuf[0] == 'S' || cmdBuf[0] == 's'));
+      const bool isStopToken =
+          (cmdBuf[0] != '\0' && cmdBuf[1] == '\0' &&
+           (cmdBuf[0] == 'S' || cmdBuf[0] == 's')) ||
+          (strncasecmp(cmdBuf, "SPD", 3) == 0 && atoi(cmdBuf + 3) == 0);
+      if (isDriveToken && (isStopToken || driveLockAllows(src)) &&
+          g_2wd1mHandler.handleCommand(cmdBuf, motor_, speed_, this)) {
+        lastCommandTimeMs_ = nowFn_();
+        failsafeActive_ = false;
+        readyDisplayed_ = false;
+        if (isStopToken) releaseDriveLock();
+        return;
+      }
     }
   }
+
+  // One-control lock: non-owner speed-set ignored (no claim, no change).
+  if (cmdBuf[0] == '#' && driveLockHeldByOther(src)) return;
 
   if (cmdBuf[0] == '#') {
 
@@ -360,6 +399,8 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
         if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), modeToString(currentMode_), extraInfo_);
         return;
       }
+      // One-control lock: non-owner F/B/L/R ignored here; S always accepted.
+      if (c != 'S' && !driveLockAllows(src)) return;
       lastCommandTimeMs_ = nowFn_();
       failsafeActive_ = false;
       if (c == 'F') { if (motor_) motor_->drive(Action::FORWARD, speed_); snprintf(statusText_, STATUS_TEXT_LEN, "Forward"); }
@@ -368,6 +409,7 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
       else if (c == 'R') { if (motor_) motor_->drive(Action::RIGHT, speed_); snprintf(statusText_, STATUS_TEXT_LEN, "Right"); }
       else if (c == 'S') {
         if (motor_) motor_->drive(Action::STOP, 0);
+        releaseDriveLock();  // one-control lock: any stop frees the car
         flushModeSpeedPersistNow();
         snprintf(statusText_, STATUS_TEXT_LEN, "Stopped");
 
@@ -390,7 +432,9 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
   }
 
   if (strncasecmp(cmdBuf, "SPD", 3) == 0) {
-
+    // One-control lock (plain SPD path): non-owner non-zero SPD ignored;
+    // SPD0 stop always passes and frees the lock (release in val==0 block).
+    if (driveLockHeldByOther(src) && atoi(cmdBuf + 3) != 0) return;
     int stubProbe = atoi(cmdBuf + 3);
     if (stubProbe != 0 && isCurrentModeStub()) {
       snprintf(statusText_, STATUS_TEXT_LEN, "COMING SOON");
@@ -405,6 +449,7 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
     if (val == 0) {
 
       if (motor_) motor_->drive(Action::STOP, 0);
+      releaseDriveLock();  // one-control lock: SPD0 stop frees the car
       flushModeSpeedPersistNow();
       snprintf(statusText_, STATUS_TEXT_LEN, "Stopped");
       if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), modeToString(currentMode_), extraInfo_);
@@ -604,6 +649,7 @@ void ModeManager::checkFailsafe() {
     if (oled_) oled_->draw(statusText_, 0, isConnectedNow(), modeToString(currentMode_), extraInfo_);
     failsafeActive_ = true;
     failsafeStartMs_ = now;
+    releaseDriveLock();  // one-control lock: owner silent past timeout, lock free
     FW_LOG_VERBOSE("Free heap (Failsafe Stop): %d\n", static_cast<int>(ESP.getFreeHeap()));
     return;
   }
@@ -698,6 +744,7 @@ void ModeManager::resetHeldDriveState() {
   failsafeActive_ = false;
   readyDisplayed_ = false;
   lastCommandTimeMs_ = nowFn_();
+  releaseDriveLock();
 }
 
 void ModeManager::onLinkLost() {

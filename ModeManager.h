@@ -132,6 +132,17 @@ private:
   bool isConnectedNow() const;
 
   void resetHeldDriveState();
+  // One-control lock (owner approval 2026-12-15, fleet item): the first
+  // source that drives owns the car. The other source's drive commands are
+  // ignored until the owner stops (S / SPD0 paths in handleCommand clear
+  // driveOwner_) or FAILSAFE_TIMEOUT_MS passes with no owner drive message,
+  // which checkFailsafe() turns into a release. Stop is ALWAYS accepted
+  // from either source. Setup/connection commands never touch the lock.
+  bool driveLockAllows(CmdSource src);
+  void releaseDriveLock() { driveOwner_ = CmdSource::BLUETOOTH; driveLockHeld_ = false; }
+  bool driveLockHeldByOther(CmdSource src) const {
+    return driveLockHeld_ && driveOwner_ != src;
+  }
 
   MotorControl* motor_;
   CommInterface* comm_;
@@ -165,6 +176,10 @@ private:
   char lastOledStatus_[STATUS_TEXT_LEN];
 
   uint32_t lastStateMs_;
+
+  // One-control lock state (see driveLockAllows declaration above).
+  CmdSource driveOwner_ = CmdSource::BLUETOOTH;
+  bool driveLockHeld_ = false;
 
   SystemCmdFn systemCmdHook_;
 
