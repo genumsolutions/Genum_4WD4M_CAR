@@ -2,6 +2,14 @@
 
 Per-release firmware notes, newest first.
 
+## 4.0.0 (2026-12-17) - ramp speed toggle + RESTART command + app connectivity
+
+- Bumps firmware to 4.0.0.
+- **Ramp speed toggle:** `RAMP;ON/OFF` command and `setRampEnabled()` on ModeManager/MotorControl gate the motor soft-start ramp. ON ramps speed gradually; OFF applies duty instantly.
+- **RESTART / REBOOT command:** stops drive, acks `RESTART;OK`, then reboots without wiping stored settings.
+- App-side: ramp toggle button and connectivity (phone network) updates (remote + pro apps).
+- Flashed 2026-12-16/17: 4WD4M car, app image at 0x10000, MAC 08:b6:1f:98:2f:f4, device-tested OK.
+
 ## 3.0.25 (2026-12-15) - one-control lock + fast webpage timers
 
 - Fleet twin of 2WD1M 3.0.24 (owner lag report 2026-12-15: controls laggy,

@@ -13,6 +13,7 @@ class MotorControl {
 public:
   virtual bool begin() = 0;
   virtual void drive(Action action, uint16_t speed) = 0;
+  virtual void setRampEnabled(bool) {}
 
   virtual void update() {}
   virtual ~MotorControl() = default;
@@ -27,6 +28,7 @@ public:
   bool begin() override;
   void drive(Action action, uint16_t speed) override;
   void update() override;
+  void setRampEnabled(bool en) override { rampEnabled_ = en; }
 
   void setSpeed(uint16_t speed);
 
@@ -49,5 +51,6 @@ private:
   uint32_t lastDuty_ = 0;
 
   bool begun_ = false;
+  bool rampEnabled_ = true;
 };
 #endif

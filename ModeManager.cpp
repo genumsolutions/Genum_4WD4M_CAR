@@ -863,6 +863,10 @@ void ModeManager::setNowProvider(NowFn nowFn) {
   nowFn_ = nowFn ? nowFn : defaultNow;
 }
 
+void ModeManager::setRampEnabled(bool en) {
+  if (motor_) motor_->setRampEnabled(en);
+}
+
 void ModeManager::setSpeed(int newSpeed) {
   if (newSpeed < static_cast<int>(MIN_SPEED)) newSpeed = MIN_SPEED;
   if (newSpeed > static_cast<int>(MAX_SPEED)) newSpeed = MAX_SPEED;

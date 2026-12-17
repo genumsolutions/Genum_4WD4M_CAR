@@ -58,6 +58,9 @@ static bool ensureBtAdvertising();
 // FACTORY;RESET: after the ack rides one STATE frame, restart so the car comes
 // back with every stored value at its default. 0 = no restart pending.
 static unsigned long factoryRestartAtMs = 0;
+// App "Restart car" button (RESTART / REBOOT): stop the drive, ack, then
+// restart WITHOUT wiping any stored setting. 0 = no restart pending.
+static unsigned long softRestartAtMs = 0;
 
 // Exclusive-link-ownership park state (reset by the LINK;DROP hook below).
 static bool btParked = false;
@@ -172,6 +175,31 @@ void setup() {
       webServerComm.restoreServingAfterBt();
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
+      modeManager.sendState();
+      return true;
+    }
+    // App "Restart car" button: ack over STATE, stop the drive, reboot clean
+    // (no settings wiped). Works over every transport in every mode.
+    if (strcasecmp(cmd, "RESTART") == 0 || strcasecmp(cmd, "REBOOT") == 0) {
+      Serial.println("[CMD] RESTART");
+      modeManager.onLinkLost();
+      modeManager.queueReply("RESTART;OK");
+      modeManager.sendState();
+      softRestartAtMs = millis();
+      if (softRestartAtMs == 0) softRestartAtMs = 1;
+      return true;
+    }
+    if (strncasecmp(cmd, "RAMP", 4) == 0) {
+      bool on = true;
+      const char* p = cmd + 4;
+      while (*p == ';' || *p == ' ' || *p == ':') p++;
+      if (*p) {
+        if (strcasecmp(p, "OFF") == 0 || strcmp(p, "0") == 0) on = false;
+        else if (strcasecmp(p, "ON") == 0 || strcmp(p, "1") == 0) on = true;
+      }
+      modeManager.setRampEnabled(on);
+      Serial.printf("[CMD] RAMP %s\n", on ? "ON" : "OFF");
+      modeManager.queueReply(on ? "RAMP;OK;1" : "RAMP;OK;0");
       modeManager.sendState();
       return true;
     }
@@ -582,6 +610,12 @@ void loop() {
   // FACTORY;RESET asks for a real restart once the ack has gone out.
   if (factoryRestartAtMs != 0 && (millis() - factoryRestartAtMs) >= 1500) {
     Serial.println("[FACTORY] restarting car with default state");
+    delay(50);
+    ESP.restart();
+  }
+  // App RESTART request: give the RESTART;OK reply time to leave, then reboot.
+  if (softRestartAtMs != 0 && (millis() - softRestartAtMs) >= 800) {
+    Serial.println("[RESTART] restarting car on app request");
     delay(50);
     ESP.restart();
   }

@@ -87,6 +87,7 @@ public:
   void queueReply(const char* text);
 
   void setSpeed(int newSpeed);
+  void setRampEnabled(bool en);
 
   void setModeFromString(const char* modeStr);
 
