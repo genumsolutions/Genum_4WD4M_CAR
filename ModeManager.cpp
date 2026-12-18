@@ -838,6 +838,7 @@ void ModeManager::applyBootState() {
   } else {
     FW_LOG("[BOOT] No boot state found; keeping defaults (4WD4M / MIN_SPEED).\n");
   }
+  FW_LOG("[BOOT] FW_VERSION=%s\n", FW_VERSION);
 
   if (motor_) motor_->drive(Action::STOP, 0);
 
