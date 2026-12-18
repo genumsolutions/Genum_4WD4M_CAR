@@ -772,6 +772,8 @@ void ModeManager::factoryResetState() {
 
   resetHeldDriveState();
 
+  if (motor_) motor_->setRampEnabled(false);
+
   currentMode_ = Mode::BT;
   snprintf(statusText_, STATUS_TEXT_LEN, "Ready");
   if (oled_) {

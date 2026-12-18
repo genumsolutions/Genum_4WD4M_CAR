@@ -2,6 +2,12 @@
 
 Per-release firmware notes, newest first.
 
+## 4.0.1 (2026-12-18) - instant drive by default
+
+- Soft-start ramp OFF by default (rampEnabled_ false at boot/factory reset); STOP stays instant.
+- RAMP;ON still turns the 250 ms ramp back on. Brownout detector and direction dead-time stay on.
+- FW_VERSION 4.0.0 -> 4.0.1.
+
 ## 4.0.0 (2026-12-17) - ramp speed toggle + RESTART command + app connectivity
 
 - Bumps firmware to 4.0.0.

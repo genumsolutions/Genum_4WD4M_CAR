@@ -51,6 +51,7 @@ private:
   uint32_t lastDuty_ = 0;
 
   bool begun_ = false;
-  bool rampEnabled_ = true;
+  // 4.0.1: drive duty is applied at once by default. RAMP;ON turns the soft-start ramp back on.
+  bool rampEnabled_ = false;
 };
 #endif
