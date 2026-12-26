@@ -308,6 +308,16 @@ void ModeManager::handleCommand(const char* cmdC, CmdSource src) {
     return;
   }
 
+  // Ecosystem: canonical SET_MODE handler. Accepts SET_MODE:<token>,
+  // SET_MODE <token> and SET_MODE=<token> (and the MODE_ alias already
+  // handled above). Keeps backward compat with bare tokens and MODE_.
+  if (strncasecmp(cmdBuf, "SET_MODE", 8) == 0) {
+    char* p = cmdBuf + 8;
+    while (*p == ':' || *p == ' ' || *p == '=') ++p;
+    setModeFromString(p);
+    return;
+  }
+
   if (strcmp(cmdBuf, "MODECYCLE") == 0 || strcmp(cmdBuf, "MODENEXT") == 0) {
     cycleMode(1);
     return;
